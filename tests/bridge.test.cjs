@@ -13,7 +13,12 @@ const script = PANEL_FILES.map(file => fs.readFileSync(path.join(__dirname, '..'
 // The chat-tab helper runs in the same fake page; panel messages reach it directly.
 const AGENT_FILES = ['src/shared.js', 'src/edits.js', 'src/replies.js', 'src/agent.js'];
 const agentScript = AGENT_FILES.map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n');
-const memoryStore = () => { const data = new Map(); return { data, get: async key => data.get(key), set: async (key, value) => { data.set(key, value); }, delete: async key => { data.delete(key); } }; };
+// Like IndexedDB, the store keeps a copy taken at write time, so later in-memory
+// changes never leak into what was saved. Folder handles are kept as they are,
+// the way IndexedDB stores FileSystemHandles.
+const snapshot = value => value instanceof Directory || value === null || typeof value !== 'object' ? value
+  : Array.isArray(value) ? value.map(snapshot) : Object.fromEntries(Object.entries(value).map(([k, v]) => [k, snapshot(v)]));
+const memoryStore = () => { const data = new Map(); return { data, get: async key => snapshot(data.get(key)), set: async (key, value) => { data.set(key, snapshot(value)); }, delete: async key => { data.delete(key); } }; };
 
 class Element {
   constructor(tag = 'div', doc) {
@@ -211,6 +216,38 @@ test('a save cut off by closing the browser is flagged for recovery', async () =
   assert.match(h.status(), /interrupted/);
   await h.preview([{ path: 'main.js', content: 'other\n' }]); await h.click('apply');
   assert.match(h.status(), /needs recovery/); assert.equal(dir.shared.files.get('main.js'), 'old\n');
+});
+
+test('Undo after a save cut off mid-batch restores files already written', async () => {
+  const store = memoryStore(), dir = new Directory('project', { 'a.js': 'a old\n', 'b.js': 'b old\n' });
+  const first = harness({ store }); await first.link(dir);
+  await first.preview([{ path: 'a.js', content: 'a new\n' }, { path: 'b.js', content: 'b new\n' }]);
+  dir.shared.beforeClose = path => path === 'b.js' ? new Promise(() => {}) : undefined; // b.js never finishes: the panel is closed.
+  first.click('apply'); for (let i = 0; i < 20; i++) await first.settle();
+  assert.equal(dir.shared.files.get('a.js'), 'a new\n'); assert.equal(dir.shared.files.get('b.js'), 'b old\n');
+  dir.shared.beforeClose = null;
+  const second = harness({ store }); await second.settle();
+  assert.match(second.status(), /interrupted/);
+  await second.click('undo');
+  assert.equal(dir.shared.files.get('a.js'), 'a old\n'); assert.equal(dir.shared.files.get('b.js'), 'b old\n');
+  assert.match(second.status(), /restored/);
+  await second.preview([{ path: 'a.js', content: 'again\n' }]); await second.click('apply');
+  assert.equal(dir.shared.files.get('a.js'), 'again\n'); // Recovery finished, so saving works again.
+});
+
+test('recovery after a cut-off save keeps a newer external edit and reports it', async () => {
+  const store = memoryStore(), dir = new Directory('project', { 'a.js': 'a old\n', 'b.js': 'b old\n' });
+  const first = harness({ store }); await first.link(dir);
+  await first.preview([{ path: 'a.js', content: 'a new\n' }, { path: 'b.js', content: 'b new\n' }]);
+  dir.shared.beforeClose = path => path === 'b.js' ? new Promise(() => {}) : undefined;
+  first.click('apply'); for (let i = 0; i < 20; i++) await first.settle();
+  dir.shared.beforeClose = null; dir.shared.files.set('a.js', 'edited by hand\n');
+  const second = harness({ store }); await second.settle();
+  await second.click('undo');
+  assert.equal(dir.shared.files.get('a.js'), 'edited by hand\n'); assert.equal(dir.shared.files.get('b.js'), 'b old\n');
+  assert.doesNotMatch(second.status(), /restored/); assert.match(second.status(), /blocked|manual|backups/i);
+  await second.preview([{ path: 'b.js', content: 'x\n' }]); await second.click('apply');
+  assert.match(second.status(), /needs recovery/); // Backups stay the way out; nothing claims success.
 });
 
 test('Forget folder clears the saved session', async () => {

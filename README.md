@@ -202,7 +202,7 @@ Run the packaged tests with Node.js and npm:
 npm test
 ```
 
-Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 31 regression checks (the side panel and chat helper together, with simulated files, chat page and browser storage) and six extension-package checks.
+Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 33 regression checks (the side panel and chat helper together, with simulated files, chat page and browser storage) and six extension-package checks.
 
 The side panel was also tested with the real extension loaded in Chromium, against a simulated ChatGPT page and a real browser-private folder: linking, sending, applying an edit and a deletion, reloading the panel, undoing, reconnecting after the chat tab reloaded, and the no-access message. The native folder-picker dialog and the toolbar click itself still need a manual check in your Chrome.
 

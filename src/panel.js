@@ -532,7 +532,11 @@
   action('undo', async () => {
     const batch = latestBatch(); if (!batch) throw Error('Nothing to undo. Earlier recovery snapshots remain downloadable.');
     await permission(batch.directory);
-    const files = batch.files.filter(f => f.attempted && !f.restored);
+    // The saved copy of a batch cut off mid-save can list written files as
+    // not attempted (the flags were only updated in memory), so for recovery
+    // every file is checked on disk: restoreChecked leaves originals alone,
+    // restores the AI's version and refuses anything else.
+    const files = batch.files.filter(f => !f.restored && (f.attempted || batch.state === 'recovery'));
     for (const f of files) {
       const current = await read(f.path, batch.directory);
       if (current !== f.content && current !== f.before) throw Error('Undo blocked: ' + batch.folder + '/' + f.path + ' changed after apply. Download recovery backups.');
