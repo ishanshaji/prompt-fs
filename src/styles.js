@@ -68,7 +68,7 @@ summary:hover { color: var(--ink); }
 .toolbar { display: flex; gap: 6px; margin: 6px 0; }
 .toolbar input { flex: 1; min-width: 0; font: 13px var(--sans); color: var(--ink); background: var(--raised);
   border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; }
-.toolbar button, .small { padding: 6px 9px; font-size: 12px; }
+.toolbar button, .small { flex: 1; padding: 6px 9px; font-size: 12px; }
 #files, #changes { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
 #files:empty::before { content: "No files yet. Link a folder to list them."; display: block; padding: 10px; color: var(--muted); }
 .row { margin: 0; border-top: 1px solid var(--line); }
@@ -79,7 +79,10 @@ summary:hover { color: var(--ink); }
 .path { font: 12px/1.35 var(--mono); overflow-wrap: anywhere; flex: 1; }
 .chip { flex: none; font: 600 11px/1 var(--sans); padding: 3px 6px; border-radius: 99px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
 .chip.new, .chip.modified { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
-.chip.conflict, .chip.secret { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+.chip.conflict, .chip.secret, .chip.failed, .chip.delete { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+.options { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 2px 6px; color: var(--muted); font-size: 12px; }
+.options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.options input { margin: 0; accent-color: var(--ink); }
 .stat { flex: none; font: 11px/1 var(--mono); color: var(--muted); }
 pre { margin: 0; padding: 8px 0; max-height: 220px; overflow: auto; background: var(--bg); border-top: 1px solid var(--line);
   font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Replies can now use SEARCH/REPLACE edit blocks for small changes to large files, and `DELETE: path` to remove files. Both show up in the review list as diffs and can be undone. An edit that doesn't match is marked "edit failed" and can't be saved.
+- Files listed in `.gitignore` (root and nested, with `!` exceptions) are skipped, with an option to turn this off.
+- The shared context includes an optional folder tree, and files are sent as fenced code blocks instead of JSON, which is easier for the AI to read and uses fewer tokens.
+- Estimated token counts per file and for the current selection.
+- A Changed button ticks only files edited since your last send.
+- Ticked files and options are remembered per folder name (paths only), using the new `storage` permission.
+- Keyboard shortcut Alt+Shift+P opens the panel.
 - Released under the MIT License.
 - Tests now run on GitHub Actions for every push and pull request, on Node.js 20 and 22.
 - Split `bridge.js` into `src/styles.js`, `src/diff.js`, `src/replies.js` and `src/panel.js`, injected in that order.

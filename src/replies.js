@@ -91,6 +91,11 @@
       const firstLine = (newline < 0 ? text : text.slice(0, newline)).replace(/\r$/, '');
       // AI Studio can display a plain FILE: header; the bridge headerPath should
       // accept it as well as comment-wrapped FILE headers.
+      const removed = globalThis.promptFs.deletePath?.(firstLine) ?? null;
+      if (removed !== null && !(newline < 0 ? '' : text.slice(newline + 1)).trim()) {
+        files.push({ path: removed, content: '', delete: true });
+        continue;
+      }
       const plain = firstLine.match(/^\s*FILE:\s*(.*?)\s*$/i);
       const path = plain ? plain[1] : headerPath(firstLine);
       if (path !== null) {

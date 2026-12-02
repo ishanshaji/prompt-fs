@@ -15,7 +15,7 @@ Open the bridge from Chrome's toolbar on a supported chat, put selected project 
 3. Turn on **Developer mode**.
 4. Click **Load unpacked** and select the folder containing `manifest.json`.
 5. Open Chrome's extensions menu and pin **prompt-fs**.
-6. Open a [supported AI chat](#supported-ai-chats) and click the prompt-fs toolbar icon.
+6. Open a [supported AI chat](#supported-ai-chats) and click the prompt-fs toolbar icon, or press **Alt+Shift+P**. You can change the shortcut at `chrome://extensions/shortcuts`.
 
 The extension is installed locally through Developer mode. This package is not a Chrome Web Store listing. Keep the extracted folder in place while the extension is installed.
 
@@ -49,11 +49,13 @@ The panel looks like a file folder: the yellow tab shows the linked folder and i
 
 ### 1. Link folder
 
-Choose your project in the browser's folder picker. Open **Files to share** and tick the files you want to include. Type in the filter box to find files, or use **All** and **None**. Files start unticked, files that look like they hold a key or password are marked **possible secret** and are never ticked by **All**, and your choices are remembered while the panel stays open. **Rescan** reads the folder again.
+Choose your project in the browser's folder picker. Files listed in your `.gitignore` files (root and nested, including `!` exceptions) are skipped; untick **Skip .gitignore files** to list them anyway. Open **Files to share** and tick the files you want to include. Type in the filter box to find files, or use **All** and **None**. Files start unticked, files that look like they hold a key or password are marked **possible secret** and are never ticked by **All**, and your choices are remembered while the panel stays open. **Rescan** reads the folder again. Each file shows an estimated token count, and step 2 shows the total for what you've ticked. After you've sent files once, **Changed** ticks only the files you've edited since, so a follow-up message stays small.
+
+Your ticked files and options are remembered for each folder name, so linking the same project again later restores them. Only file paths are stored, never contents.
 
 ### 2. Send files to chat
 
-Rereads the ticked files and adds them to your existing chat draft. Type your request and send the message yourself; the extension never sends it for you.
+Rereads the ticked files and adds them to your existing chat draft, along with the reply-format instructions and, if **Send folder tree** is ticked, a tree of every listed file so the AI knows the project's layout. Type your request and send the message yourself; the extension never sends it for you.
 
 The panel then shrinks to a small yellow **pf** folder. Click it to bring the panel back. Both the panel and the folder icon can be dragged around the page.
 
@@ -67,32 +69,49 @@ Each file in the reply is listed as **new file**, **modified**, **unchanged** or
 
 ## How the model should return files
 
-Use **Send files to chat** first: it includes instructions for returning complete files with paths.
+**Send files to chat** adds instructions that ask the AI for one of three formats, one code block per file. You don't need to explain them yourself.
 
-Each code block should start with a filename header:
+**Complete file** (new files, small files, rewrites):
 
 ```javascript
 FILE: src/main.js
 console.log('Hello from prompt-fs');
 ```
 
-The header is removed before saving. Plain `FILE:` headers and comment forms such as `// FILE: src/main.js`, `# FILE: script.py`, and `<!-- FILE: index.html -->` are accepted. Paths may contain spaces and hyphens.
+**Edit blocks** (small changes to large files, so the AI doesn't have to repeat the whole file):
 
-A JSON manifest is also supported:
+```text
+FILE: src/main.js
+<<<<<<< SEARCH
+console.log('Hello from prompt-fs');
+=======
+console.log('Hello again');
+>>>>>>> REPLACE
+```
+
+Each `SEARCH` must match the current file in exactly one place; differences in trailing spaces are tolerated and Windows line endings are kept. A block can hold several edits, applied in order. If an edit doesn't match, that file is marked **edit failed** and can't be saved, while the rest of the reply still can.
+
+**Delete a file**:
+
+```text
+DELETE: src/old.js
+```
+
+Deletions appear in the review list in red and can be undone like any other change.
+
+`FILE:` headers can also be written as comments, such as `// FILE: src/main.js`, `# FILE: script.py` or `<!-- FILE: index.html -->`, and paths may contain spaces and hyphens. A JSON manifest is also accepted:
 
 ```json
 {
   "version": 1,
   "files": [
-    {
-      "path": "src/main.js",
-      "content": "console.log('Hello from prompt-fs');\n"
-    }
+    { "path": "src/main.js", "content": "console.log('Hello from prompt-fs');\n" },
+    { "path": "src/old.js", "delete": true }
   ]
 }
 ```
 
-If one code block has no filename, the bridge can infer its destination only when there is one compatible project file. Ambiguous destinations are refused. Return complete files rather than patches, partial snippets, or placeholders.
+If one code block has no filename, the bridge can infer its destination only when there is one compatible project file. Ambiguous destinations are refused.
 
 ## Undo and recovery
 
@@ -102,7 +121,7 @@ If one code block has no filename, the bridge can infer its destination only whe
 - Failed writes attempt rollback. If recovery is incomplete, the bridge reports the affected files and retains the original snapshots.
 - **Download backups** exports the recovery history as JSON. Verify that the download saved successfully.
 
-Folder handles, selections, previews, and recovery history live in the page session. **Export backups before refreshing, navigating away, closing the tab, reloading the extension, or exiting the bridge.** These actions reset the in-memory session.
+Folder access, previews and recovery history live in the page session; only ticked paths and options are remembered. **Export backups before refreshing, navigating away, closing the tab, reloading the extension, or exiting the bridge.** These actions reset the in-memory session.
 
 Writes are sequential rather than one atomic filesystem transaction. Browser folder APIs cannot lock files against an external editor changing them between a check and a write. Use version control for projects you care about.
 
@@ -113,10 +132,11 @@ Writes are sequential rather than one atomic filesystem transaction. Browser fol
 | `activeTab` | Access the current tab after you click the toolbar icon. |
 | `scripting` | Run the bundled bridge on a supported AI chat page. |
 | `clipboardWrite` | Provide the optional **Copy files to clipboard** fallback. |
+| `storage` | Remember ticked file paths and options per folder. File contents are never stored. |
 
 The extension does not automatically run on every website, and it makes no direct network requests. It has no backend, analytics, or API-key requirement. Local file access is granted separately through the browser's folder picker.
 
-Selected code is inserted into the chat's editor. The chat site may save drafts, and sending the message sends that content to the company running that chat (Google, OpenAI, Anthropic and so on). Check your selections before adding context. Common sensitive filenames are excluded and possible secrets are flagged, but detection is a heuristic, not a guarantee. `.gitignore` rules are not interpreted.
+Selected code is inserted into the chat's editor. The chat site may save drafts, and sending the message sends that content to the company running that chat (Google, OpenAI, Anthropic and so on). Check your selections before adding context. Common sensitive filenames are excluded and possible secrets are flagged, but detection is a heuristic, not a guarantee. `.gitignore` support covers the common pattern forms but is not a full git implementation; check the list before sending.
 
 Recovery downloads can contain private source code. Keep those files out of public repositories.
 
@@ -129,7 +149,7 @@ Recovery downloads can contain private source code. Keep those files out of publ
 - Up to 200 KB per file, 2 MB per response/context, and 100 file updates per batch.
 - Scanning stops at 10,000 entries or 20 directory levels.
 - Recovery history retains up to 20 batches or 20 MB of original/proposed contents. At the limit, export backups and start a new session.
-- No background auto-save, file-deletion operation, or automatic execution of generated code is provided.
+- No background auto-save or automatic execution of generated code is provided. Files are only deleted when a reply asks for it and you save that change.
 
 ## Development
 
@@ -141,6 +161,8 @@ service-worker.js   Supported sites, toolbar action and script injection
 src/styles.js       Panel styles, light and dark themes
 src/diff.js         Line diff for reviewing changes
 src/replies.js      Finding the latest AI reply and the files in it
+src/edits.js        SEARCH/REPLACE edit blocks and DELETE headers
+src/context.js      .gitignore rules, folder tree, token estimates, shared instructions
 src/panel.js        Floating panel, folder access, saving, undo and backups
 icons/              Extension icons
 tests/              Regression checks using simulated files
@@ -153,7 +175,7 @@ Run the packaged tests with Node.js and npm:
 npm test
 ```
 
-Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 20 bridge regression checks and six extension-package checks against simulated APIs and files.
+Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 26 bridge regression checks and six extension-package checks against simulated APIs and files.
 
 The unpacked extension was also loaded into a separate Chromium-based browser profile and exercised through its real toolbar action. That check verified the isolated folder-picker API, context filling, latest-reply import, simulated file writes, undo and toolbar restore. Native folder-picker dialogs and real project writes still need a manual trial in your Chrome installation.
 

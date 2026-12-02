@@ -15,7 +15,7 @@ const SUPPORTED_HOSTS = new Set([
   'www.perplexity.ai'      // Perplexity
 ]);
 // Loaded in this order into the tab's isolated extension world.
-const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/panel.js'];
+const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/edits.js', 'src/context.js', 'src/panel.js'];
 const UNSUPPORTED_TITLE = 'Open an AI chat (AI Studio, Gemini, ChatGPT, Claude, DeepSeek, Copilot, Le Chat, Grok or Perplexity), then click prompt-fs.';
 
 // The toolbar action grants temporary access to this tab. No all-sites access.

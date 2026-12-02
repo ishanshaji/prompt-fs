@@ -4,7 +4,12 @@
   "version": "1.0.0",
   "minimum_chrome_version": "116",
   "description": "Connect a project folder to AI chats like ChatGPT, Claude, Gemini and AI Studio. Fill context, preview the latest reply's files, and save reviewed changes.",
-  "permissions": ["activeTab", "scripting", "clipboardWrite"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "clipboardWrite",
+    "storage"
+  ],
   "background": {
     "service_worker": "service-worker.js"
   },
@@ -15,6 +20,15 @@
       "32": "icons/icon-32.png",
       "48": "icons/icon-48.png",
       "128": "icons/icon-128.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+P",
+        "mac": "Alt+Shift+P"
+      },
+      "description": "Open prompt-fs on this AI chat"
     }
   },
   "icons": {

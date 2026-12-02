@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 // Load the bridge files in the same order the service worker injects them.
-const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/panel.js'];
+const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/edits.js', 'src/context.js', 'src/panel.js'];
 const script = BRIDGE_FILES.map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n');
 
 class Element {
@@ -203,6 +203,70 @@ test('select all ticks listed files but never possible secrets', async () => {
   const [config, main] = ['config.json', 'main.js'].map(p => h.get('files').querySelectorAll('input').find(x => x.attributes['aria-label'] === 'Share ' + p));
   assert.equal(main.checked, true); assert.equal(config.checked, false);
   await h.get('select-none').onclick(); assert.equal(main.checked, false);
+});
+
+test('SEARCH/REPLACE edits apply exactly once and refuse missing or ambiguous matches', () => {
+  const { applyEdits, isEditScript } = harness().context.promptFs;
+  const script = '<<<<<<< SEARCH\nconst a = 1;\n=======\nconst a = 2;\n>>>>>>> REPLACE\n';
+  assert.ok(isEditScript(script)); assert.ok(!isEditScript('const a = 1;\n'));
+  assert.equal(applyEdits('x\nconst a = 1;\ny\n', script), 'x\nconst a = 2;\ny\n');
+  assert.equal(applyEdits('x\r\nconst a = 1;\r\ny\r\n', script), 'x\r\nconst a = 2;\r\ny\r\n', 'CRLF files keep CRLF');
+  assert.equal(applyEdits('if (x) {  \n  go();\n}\n', '<<<<<<< SEARCH\nif (x) {\n  go();\n=======\nif (y) {\n  go();\n>>>>>>> REPLACE'), 'if (y) {\n  go();\n}\n', 'Trailing spaces in the file are tolerated');
+  assert.throws(() => applyEdits('nothing here\n', script), /not found/);
+  assert.throws(() => applyEdits('const a = 1;\nconst a = 1;\n', script), /more than one/);
+  assert.equal(applyEdits(null, '<<<<<<< SEARCH\n=======\nnew file\n>>>>>>> REPLACE'), 'new file\n');
+});
+
+test('gitignore rules skip, re-include and anchor paths like git', () => {
+  const { compileIgnore, isIgnored } = harness().context.promptFs;
+  const stack = [compileIgnore('# comment\nnode_modules/\n*.log\n!keep.log\n/build\ndocs/**/*.tmp\n', ''), compileIgnore('secret.txt\n', 'pkg/')];
+  const yes = (path, dir = false) => assert.equal(isIgnored(path, dir, stack), true, path);
+  const no = (path, dir = false) => assert.equal(isIgnored(path, dir, stack), false, path);
+  yes('node_modules', true); yes('a/node_modules', true); no('node_modules');
+  yes('debug.log'); yes('src/x.log'); no('keep.log');
+  yes('build', true); no('src/build', true);
+  yes('docs/a/b/c.tmp'); yes('docs/c.tmp'); no('c.tmp');
+  yes('pkg/secret.txt'); no('secret.txt');
+});
+
+test('shared context includes instructions, a folder tree and fenced files', async () => {
+  const h = harness(), dir = new Directory('project', { 'src/main.js': 'const s = "```";\n', 'README.md': '# hi\n' });
+  await h.link(dir);
+  for (const box of h.get('files').querySelectorAll('input')) box.checked = true;
+  await h.click('copy');
+  const text = h.clipboards.at(-1);
+  assert.match(text, /SEARCH/); assert.match(text, /DELETE: path/);
+  assert.match(text, /PROJECT TREE:\nproject\/\n  src\/\n    main\.js\n  README\.md/);
+  assert.match(text, /````\nFILE: src\/main\.js\nconst s = "```";\n````/, 'Fence is longer than backticks inside the file');
+});
+
+test('scan skips .gitignore matches unless the option is turned off', async () => {
+  const h = harness(), dir = new Directory('project', { '.gitignore': 'dist-*\n*.log\n', 'main.js': 'a', 'dist-app/out.js': 'b', 'notes.md': 'c' });
+  await h.link(dir);
+  const paths = () => h.get('files').querySelectorAll('input').map(x => x.attributes['aria-label']);
+  assert.deepEqual(paths().sort(), ['Share main.js', 'Share notes.md']);
+  h.get('opt-gitignore').checked = false; await h.click('scan');
+  assert.ok(paths().includes('Share dist-app/out.js'));
+});
+
+test('edit blocks and deletions preview, save and undo through the normal batch', async () => {
+  const h = harness(), dir = new Directory('project', { 'main.js': 'a\nb\nc\n', 'old.js': 'remove me\n' });
+  await h.link(dir);
+  h.get('source').value = 'FILE: main.js\n```\nFILE: main.js\n<<<<<<< SEARCH\nb\n=======\nB\n>>>>>>> REPLACE\n```\n\n```\nDELETE: old.js\n```\n';
+  h.get('source').oninput?.(); await h.click('preview');
+  for (const box of h.get('changes').querySelectorAll('input')) if (!box.disabled) box.checked = true;
+  await h.click('apply');
+  assert.equal(dir.shared.files.get('main.js'), 'a\nB\nc\n'); assert.equal(dir.shared.files.has('old.js'), false);
+  await h.click('undo');
+  assert.equal(dir.shared.files.get('main.js'), 'a\nb\nc\n'); assert.equal(dir.shared.files.get('old.js'), 'remove me\n');
+});
+
+test('an edit that does not match is shown as failed and cannot be saved', async () => {
+  const h = harness(), dir = new Directory('project', { 'main.js': 'a\n' });
+  await h.link(dir);
+  await h.preview([{ path: 'main.js', content: '<<<<<<< SEARCH\nzzz\n=======\nB\n>>>>>>> REPLACE\n' }]);
+  assert.ok(h.get('changes').querySelectorAll('input').every(x => x.disabled));
+  assert.match(h.get('changes').textContent, /edit failed/);
 });
 
 test('preview detects an external edit before applying', async () => {

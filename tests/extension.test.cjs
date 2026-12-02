@@ -19,12 +19,12 @@ function referencedFile(relative) {
 assert.equal(manifest.manifest_version, 3);
 assert.match(manifest.version, /^\d+(?:\.\d+){0,3}$/);
 assert.ok(manifest.name && manifest.description);
-assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'clipboardWrite', 'scripting'].sort());
+assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'clipboardWrite', 'scripting', 'storage'].sort());
 assert.ok(!manifest.host_permissions?.length, 'Use click-scoped activeTab instead of persistent website grants');
 assert.ok(!manifest.content_scripts?.length, 'The bridge should open on toolbar click, not automatically on every page');
 assert.ok(!manifest.action?.default_popup, 'The toolbar click handler owns the action');
 const workerPath = referencedFile(manifest.background.service_worker);
-const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/panel.js'];
+const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/edits.js', 'src/context.js', 'src/panel.js'];
 for (const file of BRIDGE_FILES) referencedFile(file);
 for (const [size, relative] of Object.entries(manifest.icons || {})) {
   const icon = fs.readFileSync(referencedFile(relative));
