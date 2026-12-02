@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The AI can ask for files you didn't share by writing `READ_FILE: path` lines. **Apply latest reply** lists them; existing files are ticked, possible secrets start unticked, and sensitive, missing or unsafe paths can't be sent. One click adds the chosen files to your chat draft, and they count as shared for conflict checks and **Changed**. The reply-format instructions tell the AI about this.
 - prompt-fs now lives in Chrome's side panel instead of a floating panel inside the chat page. Folder access, undo history and backups belong to the extension, so the chat site can never reach your folder. A small helper in the chat tab only fills the message box and reads replies.
 - The linked folder, last-shared files and undo history are saved and survive closing the panel, reloading the chat and restarting the browser. After a restart, one **Reconnect folder** click restores folder access. A save cut off by the browser closing is flagged for recovery.
 - New **Allow on AI chats** button (optional permission for the supported chat sites only) so the panel can reach a chat tab after it reloads without clicking the icon again.

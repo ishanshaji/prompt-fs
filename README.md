@@ -71,13 +71,15 @@ Rereads the ticked files and adds them to your existing chat draft, along with t
 
 Wait for the AI to finish, then click **Apply latest reply**. The panel reads code from the newest AI reply automatically; you do not need to copy, select, or paste it.
 
+If the AI needs to see a file you didn't share, it writes `READ_FILE: path` lines instead of guessing. The panel lists those files under **The AI asked to see these files** and checks each one first: files that exist are ticked, possible secrets start unticked, and sensitive files (`.env`, keys and so on), missing files and unsafe paths can't be sent. Click **Send requested files** to add them to your chat draft, then send the message and use **Apply latest reply** again. **Skip** drops the request. Nothing is read into the chat until you click.
+
 Each file in the reply is listed as **new file**, **modified**, **unchanged** or **edited since sharing**, with a count of added and removed lines. Click a file to see its changes, with removed lines in red and added lines in green. Untick anything you don't want, then click **Save N files**. Files you edited after sharing them are blocked; **Discard** drops the whole reply.
 
 **More tools** holds undo and backup downloads, chat box choice and clipboard copy, the fallback for replies that aren't detected, and **Link a different folder** and **Forget folder and history**.
 
 ## How the model should return files
 
-**Send files to chat** adds instructions that ask the AI for one of three formats, one code block per file. You don't need to explain them yourself.
+**Send files to chat** adds instructions that ask the AI for one of these formats, one code block per file. You don't need to explain them yourself.
 
 **Complete file** (new files, small files, rewrites):
 
@@ -106,6 +108,14 @@ DELETE: src/old.js
 ```
 
 Deletions appear in the review list in red and can be undone like any other change.
+
+**Ask to see a file** (when the AI needs a file you didn't share):
+
+```text
+READ_FILE: src/utils/date.js
+```
+
+One line per file, up to 20 per reply. You decide whether to send them; see step 3.
 
 `FILE:` headers can also be written as comments, such as `// FILE: src/main.js`, `# FILE: script.py` or `<!-- FILE: index.html -->`, and paths may contain spaces and hyphens. A JSON manifest is also accepted:
 
@@ -192,7 +202,7 @@ Run the packaged tests with Node.js and npm:
 npm test
 ```
 
-Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 28 regression checks (the side panel and chat helper together, with simulated files, chat page and browser storage) and six extension-package checks.
+Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 31 regression checks (the side panel and chat helper together, with simulated files, chat page and browser storage) and six extension-package checks.
 
 The side panel was also tested with the real extension loaded in Chromium, against a simulated ChatGPT page and a real browser-private folder: linking, sending, applying an edit and a deletion, reloading the panel, undoing, reconnecting after the chat tab reloaded, and the no-access message. The native folder-picker dialog and the toolbar click itself still need a manual check in your Chrome.
 

@@ -62,11 +62,15 @@ summary:hover { color: var(--ink); }
 .toolbar input { flex: 1; min-width: 0; font: 13px var(--sans); color: var(--ink); background: var(--raised);
   border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; }
 .toolbar button, .small { flex: 1; padding: 6px 9px; font-size: 12px; }
-#files, #changes { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+#files, #changes, #requests { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
 #files:empty::before { content: "No files yet. Link a folder to list them."; display: block; padding: 10px; color: var(--muted); }
 .row { margin: 0; border-top: 1px solid var(--line); }
 .row:first-child { border-top: 0; }
 .row > summary { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: var(--ink); font-weight: 400; border-radius: 0; }
+.request { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; }
+.request input { margin: 0; accent-color: var(--ink); width: 15px; height: 15px; flex: none; }
+#requests-pane { margin-top: 10px; }
+#requests-pane h2 { margin: 0 0 6px; font-size: 13px; }
 .row > summary::marker { content: ""; }
 .row input[type=checkbox] { margin: 0; accent-color: var(--ink); width: 15px; height: 15px; flex: none; }
 .path { font: 12px/1.35 var(--mono); overflow-wrap: anywhere; flex: 1; }

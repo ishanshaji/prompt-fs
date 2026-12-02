@@ -278,6 +278,57 @@ test('shared context includes instructions, a folder tree and fenced files', asy
   assert.match(text, /````\nFILE: src\/main\.js\nconst s = "```";\n````/, 'Fence is longer than backticks inside the file');
 });
 
+test('READ_FILE lines are collected, deduplicated and recognised as request-only blocks', () => {
+  const { promptFs } = harness().context;
+  const text = 'I need more context.\nREAD_FILE: src/util.js\n- `READ_FILE: ./lib/a.ts`\nread_file: src/util.js\nFILE: other.js';
+  assert.equal(JSON.stringify(promptFs.fileRequests(text)), '["src/util.js","lib/a.ts"]');
+  assert.equal(promptFs.onlyRequests('READ_FILE: a.js\n\nREAD_FILE: b.js\n'), true);
+  assert.equal(promptFs.onlyRequests('READ_FILE: a.js\nconsole.log(1)'), false);
+  assert.equal(promptFs.fileRequests(Array.from({ length: 30 }, (_, i) => 'READ_FILE: f' + i + '.js').join('\n')).length, 20);
+});
+
+test('requested files are checked, safe ones sent to the chat, and remembered as shared', async () => {
+  const dir = new Directory('project', { 'main.js': 'main\n', 'util.js': 'export const x = 1;\n', 'config.js': 'const api_key = "sk-abcdefghijklmnopqrstuvwxyz123456";\n', '.env': 'SECRET=1\n' });
+  const h = harness(); await h.link(dir);
+  const fills = [], send = h.context.chrome.tabs.sendMessage;
+  h.context.chrome.tabs.sendMessage = async (tabId, msg) => {
+    if (msg.type === 'latest') return { files: [], requests: ['util.js', '.env', 'missing.js', 'config.js', '../outside.js'], replyId: 1 };
+    if (msg.type === 'fill') { fills.push(msg.prompt); return { ok: true }; }
+    return send(tabId, msg);
+  };
+  await h.click('latest');
+  assert.equal(h.get('requests-pane').hidden, false);
+  assert.match(h.status(), /asked to see 5 files/);
+  const boxes = h.get('requests').querySelectorAll('input');
+  assert.equal(boxes.length, 5);
+  assert.deepEqual(boxes.map(b => [b.checked, b.disabled]), [[true, false], [false, true], [false, true], [false, false], [false, true]]);
+  const text = h.get('requests').textContent;
+  assert.match(text, /sensitive, not sent/); assert.match(text, /not in folder/); assert.match(text, /possible secret/); assert.match(text, /unsafe path/);
+  assert.equal(h.get('send-requests').textContent, 'Send 1 requested file');
+  await h.click('send-requests');
+  assert.equal(fills.length, 1);
+  assert.match(fills[0], /files you asked for/);
+  assert.match(fills[0], /FILE: util\.js/); assert.match(fills[0], /export const x = 1;/);
+  assert.doesNotMatch(fills[0], /SECRET=1|sk-abcdef/);
+  assert.equal(h.get('requests-pane').hidden, true);
+  assert.match(h.status(), /Added 1 requested file/);
+  // The sent file now counts as shared, so editing it on disk is a conflict.
+  dir.shared.files.set('util.js', 'changed on disk\n');
+  await h.preview([{ path: 'util.js', content: 'from ai\n' }]);
+  assert.match(h.get('changes').textContent, /edited since sharing/);
+  assert.equal(h.get('changes').querySelectorAll('input')[0].disabled, true);
+});
+
+test('Skip clears the requested files without sending anything', async () => {
+  const dir = new Directory('project', { 'util.js': 'x\n' });
+  const h = harness(); await h.link(dir);
+  const send = h.context.chrome.tabs.sendMessage; let filled = false;
+  h.context.chrome.tabs.sendMessage = async (tabId, msg) => msg.type === 'latest' ? { files: [], requests: ['util.js'], replyId: 2 } : msg.type === 'fill' ? (filled = true, { ok: true }) : send(tabId, msg);
+  await h.click('latest'); await h.click('skip-requests');
+  assert.equal(h.get('requests-pane').hidden, true); assert.equal(filled, false);
+  assert.match(h.status(), /skipped/);
+});
+
 test('scan skips .gitignore matches unless the option is turned off', async () => {
   const h = harness(), dir = new Directory('project', { '.gitignore': 'dist-*\n*.log\n', 'main.js': 'a', 'dist-app/out.js': 'b', 'notes.md': 'c' });
   await h.link(dir);

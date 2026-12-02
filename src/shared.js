@@ -71,5 +71,18 @@
     }
     return validateFiles(files);
   }
-  Object.assign(promptFs, { LIMIT, FILE_LIMIT, excluded, sensitive, secret, extension, bytes, pathKey, pathCheck, headerPath, validateFiles, parse });
+  // "READ_FILE: path" lines are the AI asking to see files it wasn't sent.
+  // Bullets, backticks and quotes around the line or path are tolerated.
+  const REQUEST = /^\s*(?:[-*•]\s*)?[`"']?READ_FILE:\s*[`"']?(.+?)[`"']?\s*$/i;
+  function fileRequests(text, max = 20) {
+    const paths = [];
+    for (const line of String(text).replace(/\r\n/g, '\n').split('\n')) {
+      const match = line.match(REQUEST);
+      const path = match?.[1].replace(/^(?:\.\/)+/, '');
+      if (path && !paths.includes(path) && paths.length < max) paths.push(path);
+    }
+    return paths;
+  }
+  const onlyRequests = text => { const lines = String(text).split('\n').filter(l => l.trim()); return lines.length > 0 && lines.every(l => REQUEST.test(l)); };
+  Object.assign(promptFs, { fileRequests, onlyRequests, LIMIT, FILE_LIMIT, excluded, sensitive, secret, extension, bytes, pathKey, pathCheck, headerPath, validateFiles, parse });
 })();

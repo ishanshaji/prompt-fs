@@ -86,6 +86,7 @@
     for (const block of blocks) {
       const code = block.querySelector('code') || block;
       const text = code.textContent || '';
+      if (globalThis.promptFs.onlyRequests?.(text)) continue; // READ_FILE lines, handled by the panel
       if (new TextEncoder().encode(text).length > 2_000_000) throw Error('An AI code block exceeds 2 MB.');
       const newline = text.indexOf('\n');
       const firstLine = (newline < 0 ? text : text.slice(0, newline)).replace(/\r$/, '');

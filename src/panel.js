@@ -5,10 +5,10 @@
 (() => {
   'use strict';
   const promptFs = globalThis.promptFs, sites = globalThis.promptFsSites;
-  const { LIMIT, FILE_LIMIT, excluded, sensitive, secret, extension, bytes, pathKey, parse } = promptFs;
+  const { LIMIT, FILE_LIMIT, excluded, sensitive, secret, extension, bytes, pathKey, pathCheck, parse } = promptFs;
   const BACKUP_LIMIT = 20_000_000;
   let dir = null, busy = false, review = [], inventory = [], baseline = new Map(), history = [];
-  let stagedReply = null, needsReconnect = false;
+  let stagedReply = null, needsReconnect = false, requests = [];
   const h = (tag, attrs = {}, ...kids) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -44,6 +44,9 @@
         step('link', 1, 'Link folder', 'Choose…'),
         step('send', 2, 'Send files to chat', 'none selected'),
         step('latest', 3, 'Apply latest reply', '')),
+      h('div', { id: 'requests-pane', hidden: '' }, h('h2', { text: 'The AI asked to see these files' }), h('div', { id: 'requests' }),
+        h('div', { className: 'review-actions' },
+          h('button', { id: 'send-requests', className: 'primary', text: 'Send requested files' }), h('button', { id: 'skip-requests', text: 'Skip' }))),
       h('div', { id: 'review-pane', hidden: '' }, h('h2', { text: 'Changes in the latest reply' }), h('div', { id: 'changes' }),
         h('div', { className: 'review-actions' },
           h('button', { id: 'write', className: 'primary', text: 'Save files' }), h('button', { id: 'cancel', text: 'Discard' }))),
@@ -84,7 +87,7 @@
   // The three steps show what is done and highlight the next one to press.
   function refreshSteps() {
     const selected = inventory.filter(f => f.check?.checked).length, sent = baseline.size > 0, reviewing = review.length > 0;
-    const next = !dir || needsReconnect ? 'link' : reviewing ? null : sent ? 'latest' : 'send';
+    const next = !dir || needsReconnect ? 'link' : reviewing || requests.length ? null : sent ? 'latest' : 'send';
     const state = { link: !!dir && !needsReconnect, send: sent, latest: history.some(b => b.state === 'applied') };
     $('link-label').textContent = needsReconnect ? 'Reconnect folder' : 'Link folder';
     for (const id of ['link', 'send', 'latest']) $(id).className = 'step' + (id === next ? ' primary' : '') + (state[id] && id !== next ? ' done' : '');
@@ -123,7 +126,8 @@
     if (!directory) throw Error('Link a folder first.');
     if (await directory.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Error('Folder permission was not granted.');
   }
-  function clearReview() { review = []; stagedReply = null; $('changes').replaceChildren(); $('review-pane').hidden = true; if ($('link-hint')) refreshSteps(); }
+  function clearRequests() { requests = []; $('requests').replaceChildren(); $('requests-pane').hidden = true; }
+  function clearReview() { clearRequests(); review = []; stagedReply = null; $('changes').replaceChildren(); $('review-pane').hidden = true; if ($('link-hint')) refreshSteps(); }
   $('cancel').onclick = clearReview;
   function updateSaveLabel() { const count = review.filter(f => f.check.checked && !f.check.disabled).length; $('write').textContent = count ? `Save ${count} file${count === 1 ? '' : 's'}` : 'Nothing to save'; }
   function latestBatch() { return [...history].reverse().find(batch => batch.state === 'applied' || batch.state === 'recovery'); }
@@ -377,17 +381,77 @@
 
   action('latest', async () => {
     await permission(); clearReview();
-    const { files, replyId } = await agent('latest', { inventoryPaths: inventory.map(f => f.path) });
-    $('source').value = JSON.stringify({ version: 1, files });
-    await runPreview();
-    stagedReply = { replyId, fingerprint: JSON.stringify(files) };
-    for (const f of review) f.check.checked = !f.check.disabled;
-    updateSaveLabel();
+    const { files, replyId, requests: asked = [] } = await agent('latest', { inventoryPaths: inventory.map(f => f.path) });
+    if (files.length) {
+      $('source').value = JSON.stringify({ version: 1, files });
+      await runPreview();
+      stagedReply = { replyId, fingerprint: JSON.stringify(files) };
+      for (const f of review) f.check.checked = !f.check.disabled;
+      updateSaveLabel();
+    }
+    if (asked.length) await showRequests(asked);
     const count = review.filter(f => f.check.checked).length, conflicts = review.filter(f => f.conflict).length, failed = review.filter(f => f.error).length;
-    if (failed) say(`${failed} edit${failed === 1 ? '' : 's'} couldn't be matched to the current file${count ? `; ${count} other change${count === 1 ? ' is' : 's are'} ready to save` : ''}. Open the file marked "edit failed" for details.`, 'warn');
-    else if (conflicts) say(`${conflicts} file(s) changed since you shared context. Those files are blocked; send fresh context for them.`);
-    else if (count) say(`Found ${count} changed file${count === 1 ? '' : 's'} in the latest reply. Check them below, then save.`, 'ok');
+    const askedNote = asked.length ? ` The AI also asked to see ${asked.length} file${asked.length === 1 ? '' : 's'}; send them below.` : '';
+    if (failed) say(`${failed} edit${failed === 1 ? '' : 's'} couldn't be matched to the current file${count ? `; ${count} other change${count === 1 ? ' is' : 's are'} ready to save` : ''}. Open the file marked "edit failed" for details.` + askedNote, 'warn');
+    else if (conflicts) say(`${conflicts} file(s) changed since you shared context. Those files are blocked; send fresh context for them.` + askedNote);
+    else if (count) say(`Found ${count} changed file${count === 1 ? '' : 's'} in the latest reply. Check them below, then save.` + askedNote, 'ok');
+    else if (asked.length) say(`The AI asked to see ${asked.length} file${asked.length === 1 ? '' : 's'}. Check the list below, then press Send requested files.`, 'ok');
     else say('The latest AI files already match your folder. Nothing to save.');
+  });
+
+  // ---- READ_FILE requests -----------------------------------------------------
+  // Each requested path is checked against the same safety rules as saving:
+  // sensitive files (keys, .env and so on) are never offered, and possible
+  // secrets start unticked. Nothing is sent until you press the button.
+  async function showRequests(asked) {
+    clearRequests();
+    for (const path of asked) {
+      const row = { path, content: null, state: 'found', note: '' };
+      try {
+        pathCheck(path);
+        row.content = await read(path);
+        if (row.content === null) { row.state = 'missing'; row.note = 'not in folder'; }
+        else if (secret.test(row.content)) { row.state = 'secret'; row.note = 'possible secret'; }
+      } catch (e) {
+        row.state = 'blocked'; row.note = /Sensitive/.test(e.message) ? 'sensitive, not sent' : /exceeds|UTF-8|Binary/.test(e.message) ? 'not a small text file' : 'unsafe path';
+      }
+      row.check = h('input', { type: 'checkbox', 'aria-label': 'Send ' + path });
+      row.check.checked = row.state === 'found'; row.check.disabled = row.state === 'missing' || row.state === 'blocked';
+      row.check.onchange = updateRequestLabel;
+      const tokens = row.content ? estimateTokens(row.content) : 0;
+      $('requests').append(h('div', { className: 'row' }, h('label', { className: 'request' }, row.check, h('span', { className: 'path', text: path }),
+        row.note ? h('span', { className: 'chip ' + (row.state === 'missing' ? 'unchanged' : 'secret'), text: row.note }) : null,
+        tokens ? h('span', { className: 'stat', text: formatTokens(tokens), title: 'Estimated tokens' }) : null)));
+      requests.push(row);
+    }
+    $('requests-pane').hidden = false; updateRequestLabel(); refreshSteps();
+  }
+  function updateRequestLabel() {
+    const n = requests.filter(r => r.check.checked && !r.check.disabled).length;
+    $('send-requests').textContent = n ? `Send ${n} requested file${n === 1 ? '' : 's'}` : 'Nothing to send';
+  }
+  $('skip-requests').onclick = () => { clearRequests(); refreshSteps(); say('Requested files skipped.', 'info'); };
+  action('send-requests', async () => {
+    await permission();
+    const chosen = [];
+    for (const r of requests) {
+      if (!r.check.checked || r.check.disabled) continue;
+      const content = await read(r.path); // Fresh copy, in case the file changed since the list was shown.
+      if (content === null) throw Error(r.path + ' no longer exists. Click Apply latest reply again.');
+      chosen.push({ path: r.path, content });
+    }
+    if (!chosen.length) throw Error('Tick at least one requested file, or press Skip.');
+    const prompt = buildContext({ folder: dir.name, files: chosen, followUp: true });
+    if (bytes(prompt) > LIMIT) throw Error('The requested files exceed 2 MB. Untick some of them.');
+    const result = await agent('fill', { prompt });
+    if (result.already) { say('These files are already in the chat draft. Nothing added.', 'info'); return; }
+    // Remember them as shared (for conflict checks and Changed) and tick them for next time.
+    for (const f of chosen) {
+      baseline.set(pathKey(f.path), f.content);
+      const listed = inventory.find(item => pathKey(item.path) === pathKey(f.path)); if (listed?.check) listed.check.checked = true;
+    }
+    clearRequests(); updateContextLabel(); await saveSession();
+    say(`Added ${chosen.length} requested file${chosen.length === 1 ? '' : 's'} to your chat draft. Send the message, then use Apply latest reply again.`, 'ok');
   });
   action('grab', async () => {
     clearReview(); const { files } = await agent('selectedFiles');
