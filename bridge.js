@@ -44,7 +44,7 @@
       h('header', { id: 'drag', tabindex: '0', 'aria-label': 'Move bridge: drag or use arrow keys' },
         h('h1', { text: 'prompt-fs' }),
         h('button', { id: 'minimise', text: '−', title: 'Minimise to floating icon', 'aria-label': 'Minimise bridge' })),
-      h('p', { id: 'folder', text: 'Connect your project to AI Studio.' }),
+      h('p', { id: 'folder', text: 'Connect your project to your AI chat.' }),
       h('div', { className: 'main-actions' }, h('button', { id: 'link', text: 'Link folder' }),
         h('button', { id: 'send', text: 'Send context' }), h('button', { id: 'latest', className: 'primary', text: 'Apply latest reply' })),
       h('details', { id: 'context-files' }, h('summary', { id: 'context-summary', text: 'Files to share' }), h('div', { id: 'files' })),
@@ -54,7 +54,7 @@
       h('details', { id: 'advanced' }, h('summary', { text: 'More' }),
         h('div', { className: 'actions' }, h('button', { id: 'undo', text: 'Undo last batch' }), h('button', { id: 'export', text: 'Download backups' }),
           h('button', { id: 'target', text: 'Choose chat box' }), h('button', { id: 'copy', text: 'Copy context' }), h('button', { id: 'scan', text: 'Refresh files' }), h('button', { id: 'fill', text: 'Fill selected context' })),
-        h('p', { id: 'target-state', text: 'Send context fills your draft. You press Run in AI Studio.' }),
+        h('p', { id: 'target-state', text: 'Send context fills your draft. You send the message yourself.' }),
         h('textarea', { id: 'source', 'aria-label': 'Manual response', placeholder: 'Manual fallback: paste a response here' }),
         h('div', { className: 'actions' }, h('button', { id: 'grab', text: 'Read selection' }), h('button', { id: 'selection', text: 'Use selected text' }),
           h('button', { id: 'preview', text: 'Preview pasted code' }), h('button', { id: 'apply', text: 'Save selected files' })),
@@ -288,6 +288,8 @@
     await navigator.clipboard.writeText(prompt); rememberContext(chosen);
     say(`Copied ${chosen.length} selected files. Paste into your chat when ready. No prompt has been submitted or replaced.`);
   });
+  // Main prompt editors on supported chat sites (ChatGPT, Claude, Gemini, DeepSeek, AI Studio and others).
+  const PROMPT_BOXES = '#prompt-textarea, div.ProseMirror[contenteditable="true"], rich-textarea .ql-editor, textarea#chat-input, ms-prompt-input-wrapper textarea, ms-autosize-textarea textarea, textarea[aria-label*="prompt" i], textarea[placeholder*="Ask" i], textarea[placeholder*="Message" i]';
   function usableChatBox(node) {
     if (!node || !node.isConnected || node.getRootNode() === root || node.ownerDocument !== document) return false;
     if (!(node.matches('textarea') || node.matches('[contenteditable="true"], [contenteditable="plaintext-only"]'))) return false;
@@ -303,7 +305,13 @@
       }
       for (const node of scope.querySelectorAll('*')) if (node.shadowRoot && node !== host) find(node.shadowRoot);
     }
-    find(document); return [...candidates];
+    find(document);
+    const all = [...candidates];
+    if (all.length > 1) {
+      const preferred = all.filter(node => node.matches(PROMPT_BOXES));
+      if (preferred.length === 1) return preferred;
+    }
+    return all;
   }
   function stopChoosingChat() {
     choosingChat = false; $('target-hint').hidden = true;
@@ -350,7 +358,8 @@
     }
     const target = chatTarget, textarea = target.matches('textarea');
     const draft = textarea ? target.value : target.innerText;
-    if (draft.includes(prompt)) { say('This context is already in the chosen draft. Nothing added.'); return; }
+    const same = textarea ? text => text : text => text.replace(/\s+/g, ' ').trim();
+    if (same(draft).includes(same(prompt))) { say('This context is already in the chosen draft. Nothing added.'); return; }
     const addition = (draft.trim() ? '\n\n' : '') + prompt + (draft.trim() ? '' : '\n\nMY TASK: ');
     if (bytes(draft + addition) > LIMIT) throw Error('Draft plus context exceeds 2 MB. Select fewer files.');
     if (textarea && target.maxLength >= 0 && (draft + addition).length > target.maxLength) throw Error('The chat box length limit would be exceeded. Select fewer files.');
@@ -372,7 +381,7 @@
     // Give framework-controlled editors a chance to accept or reject the input.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const result = textarea ? target.value : target.innerText;
-    if (!target.isConnected || !result.startsWith(draft) || !result.includes(prompt)) throw Error('The chat editor changed or rejected the inserted text. Inspect the draft, then use Copy selected context if needed.');
+    if (!target.isConnected || !same(result).startsWith(same(draft)) || !same(result).includes(same(prompt))) throw Error('The chat editor changed or rejected the inserted text. Inspect the draft, then use Copy selected context if needed.');
     rememberContext(chosen); $('target-state').textContent = 'Chat box linked. Auto-fill preserves its current draft.';
     minimise(); target.focus(); say(`Added ${chosen.length} selected files to your chat draft. Add your task and send when ready.`);
   }
@@ -404,7 +413,9 @@
   }
 /* Browser helpers for the bridge. AI Studio structure was inspected in a live
  * authenticated tab: ms-chat-turn > .chat-turn-container.model.render,
- * .model-prompt-container, and ms-code-block ... pre > code. */
+ * .model-prompt-container, and ms-code-block ... pre > code.
+ * Other sites are matched by their assistant message markers below. Those
+ * markers come from each site's public page structure and can change. */
 function detectLatestReply(doc = document) {
   const excluded = node => !!node.closest('#prompt-fs, [hidden], [aria-hidden="true"]');
   const studioTurns = [...doc.querySelectorAll('ms-chat-turn')].filter(node => !excluded(node));
@@ -424,17 +435,34 @@ function detectLatestReply(doc = document) {
   }
   // Other providers require explicit assistant identity, never generic PRE/CODE.
   const selector = [
+    // ChatGPT and sites using the same convention
     '[data-message-author-role="assistant"]', '[data-message-role="assistant"]',
     '[data-role="assistant"]', '[data-role="model"]', '[data-author="assistant"]',
     '[data-testid="assistant-message"]', '[data-testid="model-response"]',
+    // Claude
+    '.font-claude-response', '.font-claude-message',
+    // Gemini
+    'model-response',
+    // DeepSeek
+    '.ds-markdown',
+    // Microsoft Copilot
+    '[data-content="ai-message"]',
     'ms-model-response'
   ].join(',');
-  const userSelector = '[data-message-author-role="user"], [data-message-role="user"], [data-role="user"]';
+  const userSelector = [
+    '[data-message-author-role="user"]', '[data-message-role="user"]', '[data-role="user"]',
+    '[data-testid="user-message"]', 'user-query', '[data-content="user-message"]'
+  ].join(',');
   let candidates = [...doc.querySelectorAll(selector)].filter(node => !excluded(node) && !node.closest(userSelector));
   // A provider may nest assistant markers inside one message; use that message once.
   candidates = candidates.filter(node => !candidates.some(parent => parent !== node && parent.contains(node)));
-  if (!candidates.length) throw Error('Cannot identify the AI reply on this page. Use the manual response option in More.');
+  if (!candidates.length) throw Error('Cannot identify the AI reply on this page. Select the reply and use Read selection in More, or paste it into the manual response box.');
   const latest = candidates.at(-1);
+  // If you have sent a newer message, its reply has not arrived yet; never apply the older one.
+  const newerPrompt = [...doc.querySelectorAll(userSelector)].some(node =>
+    !excluded(node) && !latest.contains(node) && !node.contains(latest) &&
+    (latest.compareDocumentPosition(node) & 4));
+  if (newerPrompt) throw Error('The newest message is your prompt. Wait for the new AI reply before applying.');
   assertReplyFinished(latest, doc);
   return latest;
 }
@@ -444,7 +472,7 @@ function assertReplyFinished(scope, doc = scope.ownerDocument) {
   if (scope.matches(streaming) || scope.querySelector(streaming)) {
     throw Error('The AI reply is still generating. Wait until it finishes, then apply again.');
   }
-  const stop = [...doc.querySelectorAll('button[aria-label="Stop generating"], button[aria-label="Stop response"], button[aria-label="Stop generating response"], button[data-testid="stop-button"]')]
+  const stop = [...doc.querySelectorAll('button[aria-label="Stop generating"], button[aria-label="Stop response"], button[aria-label="Stop generating response"], button[aria-label="Stop streaming"], button[aria-label="Stop answering"], button[data-testid="stop-button"]')]
     .find(button => !button.hidden && button.getClientRects().length);
   if (stop) throw Error('The AI reply is still generating. Wait until it finishes, then apply again.');
 }

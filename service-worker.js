@@ -1,13 +1,29 @@
 'use strict';
 
+// Chat sites the bridge can open on. Each host must match exactly; subdomains
+// and look-alike domains are refused.
+const SUPPORTED_HOSTS = new Set([
+  'aistudio.google.com',   // Google AI Studio
+  'gemini.google.com',     // Gemini
+  'chatgpt.com',           // ChatGPT
+  'chat.openai.com',       // ChatGPT (older address)
+  'claude.ai',             // Claude
+  'chat.deepseek.com',     // DeepSeek
+  'copilot.microsoft.com', // Microsoft Copilot
+  'chat.mistral.ai',       // Mistral Le Chat
+  'grok.com',              // Grok
+  'www.perplexity.ai'      // Perplexity
+]);
+const UNSUPPORTED_TITLE = 'Open an AI chat (AI Studio, Gemini, ChatGPT, Claude, DeepSeek, Copilot, Le Chat, Grok or Perplexity), then click prompt-fs.';
+
 // The toolbar action grants temporary access to this tab. No all-sites access.
 chrome.action.onClicked.addListener(async tab => {
   if (!Number.isInteger(tab.id)) return;
   const tabId = tab.id;
   try {
     const url = new URL(tab.url || '');
-    if (url.protocol !== 'https:' || url.hostname !== 'aistudio.google.com') {
-      await showStatus(tabId, '!', 'Open Google AI Studio, then click prompt-fs.');
+    if (url.protocol !== 'https:' || !SUPPORTED_HOSTS.has(url.hostname)) {
+      await showStatus(tabId, '!', UNSUPPORTED_TITLE);
       return;
     }
     await chrome.scripting.executeScript({
@@ -18,7 +34,7 @@ chrome.action.onClicked.addListener(async tab => {
     await showStatus(tabId, '', 'Open or restore prompt-fs');
   } catch (error) {
     console.warn('prompt-fs could not open:', error.message);
-    await showStatus(tabId, '!', 'prompt-fs could not open. Reload AI Studio and click again.');
+    await showStatus(tabId, '!', 'prompt-fs could not open. Reload the chat page and click again.');
   }
 });
 

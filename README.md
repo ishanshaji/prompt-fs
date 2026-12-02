@@ -1,8 +1,8 @@
 # prompt-fs
 
-A Chrome extension that connects Google AI Studio to a local project folder.
+A Chrome extension that connects AI chat sites to a local project folder.
 
-Open the bridge from Chrome's toolbar, put selected project files into your chat draft, and save complete files from the latest model reply after reviewing the changes. No console pasting, API key, or local server is needed.
+Open the bridge from Chrome's toolbar on a supported chat, put selected project files into your chat draft, and save complete files from the latest model reply after reviewing the changes. No console pasting, API key, or local server is needed.
 
 ![prompt-fs's three-button interface](docs/preview.png)
 
@@ -13,11 +13,33 @@ Open the bridge from Chrome's toolbar, put selected project files into your chat
 3. Turn on **Developer mode**.
 4. Click **Load unpacked** and select the folder containing `manifest.json`.
 5. Open Chrome's extensions menu and pin **prompt-fs**.
-6. Open [Google AI Studio](https://aistudio.google.com/) and click the prompt-fs toolbar icon.
+6. Open a [supported AI chat](#supported-ai-chats) and click the prompt-fs toolbar icon.
 
 The extension is installed locally through Developer mode. This package is not a Chrome Web Store listing. Keep the extracted folder in place while the extension is installed.
 
 If you used an older console-script version, export any backups and use **Exit bridge** in that version before opening the extension.
+
+## Supported AI chats
+
+| Site | Address | Reading replies |
+| --- | --- | --- |
+| Google AI Studio | `aistudio.google.com` | Tuned and checked on the live site |
+| ChatGPT | `chatgpt.com`, `chat.openai.com` | Tuned |
+| Claude | `claude.ai` | Tuned |
+| Gemini | `gemini.google.com` | Tuned |
+| DeepSeek | `chat.deepseek.com` | Tuned |
+| Microsoft Copilot | `copilot.microsoft.com` | Tuned |
+| Mistral Le Chat | `chat.mistral.ai` | Best effort |
+| Grok | `grok.com` | Best effort |
+| Perplexity | `www.perplexity.ai` | Best effort |
+
+**Send context** works on all of them: it finds the chat's message box, or you pick it with **More → Choose chat box**.
+
+**Apply latest reply** looks for each site's AI-reply markers. "Tuned" sites have their markers built in; apart from AI Studio, these were checked against simulated pages, not the live sites, which need a login. On "best effort" sites, or if a site changes its layout, select the reply on the page and use **More → Read selection**, or paste it into the manual response box.
+
+Code that a site shows outside the reply itself, such as Claude artifacts or ChatGPT canvas, is not read automatically. Ask for the files as code blocks in the reply instead.
+
+To add another site, add its address to `SUPPORTED_HOSTS` in `service-worker.js` and, if needed, its reply and message-box markers in `bridge.js`.
 
 ## Use the three main buttons
 
@@ -27,7 +49,7 @@ Choose your project in the browser's folder picker. Under **Files to share**, se
 
 ### Send context
 
-Refresh the selected files and add their contents to your existing AI Studio draft. Add your task and press **Run** in AI Studio yourself. The extension does not send the message for you.
+Refresh the selected files and add their contents to your existing chat draft. Add your task and send the message yourself. The extension does not send the message for you.
 
 The bridge minimises to a floating **pf** icon. Click the icon to restore it. Both the panel and icon can be dragged around the page.
 
@@ -85,19 +107,19 @@ Writes are sequential rather than one atomic filesystem transaction. Browser fol
 | Permission | Purpose |
 | --- | --- |
 | `activeTab` | Access the current tab after you click the toolbar icon. |
-| `scripting` | Run the bundled bridge on the supported AI Studio page. |
+| `scripting` | Run the bundled bridge on a supported AI chat page. |
 | `clipboardWrite` | Provide the optional **Copy context** fallback. |
 
 The extension does not automatically run on every website, and it makes no direct network requests. It has no backend, analytics, or API-key requirement. Local file access is granted separately through the browser's folder picker.
 
-Selected code is inserted into AI Studio's editor. AI Studio may save drafts, and running the prompt sends that content to Google. Check your selections before adding context. Common sensitive filenames are excluded and possible secrets are flagged, but detection is a heuristic, not a guarantee. `.gitignore` rules are not interpreted.
+Selected code is inserted into the chat's editor. The chat site may save drafts, and sending the message sends that content to the company running that chat (Google, OpenAI, Anthropic and so on). Check your selections before adding context. Common sensitive filenames are excluded and possible secrets are flagged, but detection is a heuristic, not a guarantee. `.gitignore` rules are not interpreted.
 
 Recovery downloads can contain private source code. Keep those files out of public repositories.
 
 ## Compatibility and limits
 
-- Intended for Google AI Studio in desktop Chrome. A Chromium browser must support the File System Access API; Firefox and Safari are not supported by this package.
-- AI Studio's page structure can change. If automatic fetching stops working, use the manual fallback under **More** and report the page behavior.
+- Intended for the supported AI chats in desktop Chrome. A Chromium browser must support the File System Access API; Firefox and Safari are not supported by this package.
+- Chat sites change their page structure. If automatic fetching stops working, use the manual fallback under **More** and report the page behavior.
 - Context filling supports textareas and compatible rich text editors. Use **More → Choose chat box** if several editors are found, or **Copy context** if the site rejects generated input.
 - Only UTF-8 text files are supported. Binary content is refused.
 - Up to 200 KB per file, 2 MB per response/context, and 100 file updates per batch.
@@ -123,11 +145,11 @@ Run the packaged tests with Node.js and npm:
 npm test
 ```
 
-Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 18 bridge regression checks and five extension-package checks against simulated APIs and files.
+Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 18 bridge regression checks and six extension-package checks against simulated APIs and files.
 
 The unpacked extension was also loaded into a separate Chromium-based browser profile and exercised through its real toolbar action. That check verified the isolated folder-picker API, context filling, latest-reply import, simulated file writes, undo and toolbar restore. Native folder-picker dialogs and real project writes still need a manual trial in your Chrome installation.
 
-After editing extension files, click **Reload** on `chrome://extensions`, then refresh the AI Studio tab and reopen the bridge. Export session backups before doing this.
+After editing extension files, click **Reload** on `chrome://extensions`, then refresh the chat tab and reopen the bridge. Export session backups before doing this.
 
 When reporting a bug, include the browser version, the button used, and the bridge's status message. Use a small example that does not contain private code or credentials.
 

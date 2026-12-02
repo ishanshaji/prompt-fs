@@ -74,8 +74,17 @@ function harness({ failInjection = false } = {}) {
     assert.ok(!injection.world || injection.world === 'ISOLATED', 'Keep project state in the isolated extension world');
     assert.equal(h.calls.badges.at(-1)?.text || '', '', 'Clear any previous error badge after launch');
   });
+  await test('toolbar click on each supported AI chat site injects the bridge', async () => {
+    const urls = ['https://gemini.google.com/app', 'https://chatgpt.com/', 'https://chat.openai.com/', 'https://claude.ai/new',
+      'https://chat.deepseek.com/', 'https://copilot.microsoft.com/', 'https://chat.mistral.ai/chat', 'https://grok.com/', 'https://www.perplexity.ai/'];
+    for (const url of urls) {
+      const h = harness(); await h.click({ id: 44, url });
+      assert.equal(h.calls.injection.length, 1, url);
+      assert.deepEqual(h.calls.injection[0].files, ['bridge.js'], url);
+    }
+  });
   await test('unsupported or restricted pages do not receive the bridge', async () => {
-    for (const url of ['chrome://extensions', 'https://example.com', 'https://aistudio.google.com.evil.example/prompts', 'http://aistudio.google.com/prompts/test']) {
+    for (const url of ['chrome://extensions', 'https://example.com', 'https://aistudio.google.com.evil.example/prompts', 'http://aistudio.google.com/prompts/test', 'http://chatgpt.com/', 'https://claude.ai.evil.example/', 'https://evilchatgpt.com/', 'https://docs.google.com/']) {
       const h = harness(); await h.click({ id: 42, url });
       assert.equal(h.calls.injection.length, 0, url);
       assert.ok(h.calls.badges.some(b => b.text), 'Show a visible status on an unsupported page');
