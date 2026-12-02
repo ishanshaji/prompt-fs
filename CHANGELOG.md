@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: if browser storage failed, Save could still change files without a stored backup for undo. Save now stops before touching any file and says no files were changed; the review stays so you can try again. If storage fails only when recording that a save finished, the panel says the files changed and the stored backup still lets Undo restore them.
 - Fixed: after a save was cut off by closing the panel or browser, Undo could skip files that had already been written and still report success. Undo now checks every file in an interrupted batch on disk: originals are left alone, the AI's version is restored, and anything edited since blocks the undo and keeps the backups.
 - The AI can ask for files you didn't share by writing `READ_FILE: path` lines. **Apply latest reply** lists them; existing files are ticked, possible secrets start unticked, and sensitive, missing or unsafe paths can't be sent. One click adds the chosen files to your chat draft, and they count as shared for conflict checks and **Changed**. The reply-format instructions tell the AI about this.
 - prompt-fs now lives in Chrome's side panel instead of a floating panel inside the chat page. Folder access, undo history and backups belong to the extension, so the chat site can never reach your folder. A small helper in the chat tab only fills the message box and reads replies.

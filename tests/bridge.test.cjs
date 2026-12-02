@@ -250,6 +250,38 @@ test('recovery after a cut-off save keeps a newer external edit and reports it',
   assert.match(second.status(), /needs recovery/); // Backups stay the way out; nothing claims success.
 });
 
+// Makes the store reject the given session writes (1 = the next one), like a full or broken IndexedDB.
+const failWrites = (store, ...which) => { const set = store.set; let n = 0; store.set = async (key, value) => { n++; if (which.includes(n)) throw Error('QuotaExceededError'); return set(key, value); }; };
+
+test('a backup that cannot be saved stops the save before any file changes', async () => {
+  const store = memoryStore(), dir = new Directory('project', { 'main.js': 'old\n' });
+  const h = harness({ store }); await h.link(dir);
+  await h.preview([{ path: 'main.js', content: 'new\n' }]);
+  failWrites(store, 1);
+  await h.click('apply');
+  assert.equal(dir.shared.files.get('main.js'), 'old\n');
+  assert.match(h.status(), /No files were changed/);
+  assert.equal(h.get('undo').textContent, 'Undo last batch'); // The failed batch is not kept as undo history.
+  assert.equal(h.get('review-pane').hidden, false); assert.equal(h.get('changes').querySelectorAll('input')[0].checked, true);
+  await h.click('apply'); // Storage works again: retrying saves normally.
+  assert.equal(dir.shared.files.get('main.js'), 'new\n'); assert.match(h.status(), /Applied 1 file/);
+  assert.equal(store.data.get('session').history.length, 1);
+});
+
+test('a final status that cannot be saved is reported and the backup still allows undo', async () => {
+  const store = memoryStore(), dir = new Directory('project', { 'main.js': 'old\n' });
+  const h = harness({ store }); await h.link(dir);
+  await h.preview([{ path: 'main.js', content: 'new\n' }]);
+  failWrites(store, 2); // The backup saves; recording that the save finished does not.
+  await h.click('apply');
+  assert.equal(dir.shared.files.get('main.js'), 'new\n');
+  assert.match(h.status(), /changed/); assert.match(h.status(), /could not be saved/);
+  assert.equal(store.data.get('session').history[0].state, 'applying');
+  const reopened = harness({ store }); await reopened.settle();
+  assert.match(reopened.status(), /interrupted/);
+  await reopened.click('undo'); assert.equal(dir.shared.files.get('main.js'), 'old\n');
+});
+
 test('Forget folder clears the saved session', async () => {
   const store = memoryStore(), dir = new Directory('project', { 'main.js': 'a' });
   const h = harness({ store }); await h.link(dir); assert.ok(store.data.has('session'));

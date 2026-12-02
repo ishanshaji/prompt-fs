@@ -173,11 +173,14 @@
   });
 
   // ---- Saved session -----------------------------------------------------------
+  // Returns false if browser storage failed. Most callers can carry on; saving
+  // files must not start without a stored backup.
   async function saveSession() {
     try {
       await promptFs.store.set('session', { version: 1, dir, baseline: [...baseline],
         history: history.map(({ directory, folder, created, files, state }) => ({ directory, folder, created, files, state })) });
-    } catch (e) { console.warn('prompt-fs could not save its session:', e); }
+      return true;
+    } catch (e) { console.warn('prompt-fs could not save its session:', e); return false; }
   }
   async function loadSession() {
     let saved = null;
@@ -499,7 +502,10 @@
     if (used + needed > BACKUP_LIMIT || history.length >= 20) throw Error('Recovery history limit reached. Download all backups, then close and reopen to start a new session.');
     for (const f of files) if (await read(f.path) !== f.before) throw Error('File changed after preview: ' + f.path + '. Preview again.');
     const batch = { directory: dir, folder: dir.name, created: new Date().toISOString(), files, state: 'applying' };
-    history.push(batch); await saveSession();
+    // The backup must be stored before any file is touched, so an interrupted save can be undone.
+    history.push(batch);
+    if (!await saveSession()) { history.pop(); throw Error("Couldn't store the backup needed for undo (browser storage failed). No files were changed. Free some disk space, then press Save again."); }
+    const unsaved = '\nThe files changed, but the final status could not be saved (browser storage failed). If the panel closes before the next save, this batch is treated as an interrupted save: Undo last batch still checks each file and restores it.';
     try {
       for (const f of files) {
         if (await read(f.path, batch.directory) !== f.before) throw Error('File changed during apply: ' + f.path);
@@ -513,13 +519,15 @@
       for (const f of [...files].reverse().filter(f => f.attempted)) {
         try { await restoreChecked(f, batch.directory); } catch (r) { failures.push(f.path + ': ' + r.message); }
       }
-      batch.state = failures.length ? 'recovery' : 'rolled-back'; await saveSession(); clearReview();
-      say('Apply failed: ' + e.message + '\n' + (failures.length ? 'Recovery incomplete:\n' + failures.join('\n') + '\nOriginal snapshots are retained. Download all recovery backups.' : 'Attempted writes restored to their original contents. Backups retained; empty created directories may remain.'));
+      batch.state = failures.length ? 'recovery' : 'rolled-back'; const stored = await saveSession(); clearReview();
+      say('Apply failed: ' + e.message + '\n' + (failures.length ? 'Recovery incomplete:\n' + failures.join('\n') + '\nOriginal snapshots are retained. Download all recovery backups.' : 'Attempted writes restored to their original contents. Backups retained; empty created directories may remain.') + (stored ? '' : unsaved));
       return;
     }
     batch.state = 'applied';
     for (const f of files) { if (f.content === null) baseline.delete(pathKey(f.path)); else baseline.set(pathKey(f.path), f.content); }
-    await saveSession(); clearReview(); say(`Applied ${files.length} file${files.length === 1 ? '' : 's'} to ${batch.folder}. Undo and backups are in More tools. Undo history is kept even if you close the panel or restart the browser.`, 'ok');
+    const stored = await saveSession(); clearReview();
+    if (!stored) { say(`Applied ${files.length} file${files.length === 1 ? '' : 's'} to ${batch.folder}.` + unsaved, 'warn'); return; }
+    say(`Applied ${files.length} file${files.length === 1 ? '' : 's'} to ${batch.folder}. Undo and backups are in More tools. Undo history is kept even if you close the panel or restart the browser.`, 'ok');
   }
   action('apply', applyFiles);
   action('write', async () => {
