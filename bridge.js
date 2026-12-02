@@ -8,9 +8,9 @@
     if (existing.getAttribute('data-prompt-fs-version') !== 'simple-1') {
       const oldRoot = existing.shadowRoot;
       const status = oldRoot?.getElementById('status');
-      if (status) status.textContent = 'This is the older bridge. Download any backups, click Exit bridge, then run the new simple script again to install it.';
+      if (status) status.textContent = 'An older version of this panel is open. Download any backups, click Close prompt-fs, then click the toolbar icon again.';
       const more = oldRoot?.getElementById('advanced'); if (more) more.open = true;
-      console.info('To install the new version: download backups, Exit bridge, then run this script again.');
+      console.info('To open the new version: download backups, click Close prompt-fs, then click the toolbar icon again.');
     }
     console.info('prompt-fs is already open. Its folder and recovery data have been kept.');
     return;
@@ -36,35 +36,178 @@
   };
   const host = h('div', { id: 'prompt-fs', 'data-prompt-fs-version': 'simple-1' });
   const root = host.attachShadow({ mode: 'open' });
-  const css = `:host{all:initial;position:fixed;inset:24px 24px auto auto;z-index:2147483647;color:#f2f2f2;font:14px/1.5 Segoe UI,Arial,sans-serif}*{box-sizing:border-box}section{width:min(740px,calc(100vw - 48px));max-height:calc(100dvh - 48px);overflow:auto;background:#111;border:1px solid #444;padding:24px;box-shadow:0 18px 70px #0006}header,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:24px;margin:0;color:#ff744b}h2{font-size:16px;margin:22px 0 8px}p{color:#bbb;margin:8px 0 16px}button{font:inherit;background:#292929;color:#fff;border:1px solid #555;padding:9px 13px;cursor:pointer}button:hover{background:#393939}button:disabled{opacity:.45;cursor:default}button:focus-visible,textarea:focus-visible,input:focus-visible,#drag:focus-visible{outline:2px solid #ff744b;outline-offset:3px}.primary{background:#ff744b;color:#111;border-color:#ff744b;font-weight:700}.primary:hover{background:#ff8b69}textarea{width:100%;height:130px;resize:vertical;background:#191919;color:#eee;border:1px solid #555;padding:12px;font:13px/1.5 Consolas,monospace}input{margin-right:9px}details{border-top:1px solid #333;padding:8px 0}summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#191919;padding:12px;font:12px/1.5 Consolas,monospace;max-height:240px;overflow:auto}.old{border-left:3px solid #e58181}.new{border-left:3px solid #70bb92}#status{white-space:pre-wrap;color:#ddd;margin-top:14px;background:#181818;padding:10px;border-left:3px solid #ff744b}#files{max-height:200px;overflow:auto}small{color:#bbb}#close{padding:4px 10px}#drag{cursor:grab;touch-action:none;user-select:none;position:sticky;top:-24px;background:#111;padding:8px 0;z-index:1;border-bottom:1px solid #2a2a2a}#drag:active{cursor:grabbing}#drag h1{pointer-events:none}@media(max-width:500px){:host{inset:10px 10px auto auto}section{width:calc(100vw - 20px);max-height:calc(100dvh - 20px);padding:16px}#drag{top:-16px}button{min-height:44px}}`;
-  const minimiseCss = '[hidden]{display:none!important}#launcher{width:56px;height:56px;display:flex;align-items:center;justify-content:center;padding:0;border:2px solid #ff744b;border-radius:50%;background:#111;color:#ff744b;box-shadow:0 8px 24px #0004;font-size:23px;font-weight:700;cursor:grab;touch-action:none;user-select:none}#launcher:active{cursor:grabbing}#window-controls{display:flex;gap:6px}#minimise,#close{min-width:36px;padding:4px 10px;font-size:20px;line-height:1.2}#exit{padding:4px 8px;color:#bbb;font-size:12px;margin-top:12px}';
-  const simpleCss = 'section{width:min(380px,calc(100vw - 32px));padding:16px;max-height:calc(100dvh - 32px)}h1{font-size:18px}#drag{top:-16px}p{font-size:13px;margin:8px 0 12px}h2{font-size:16px;margin:12px 0 8px}.main-actions{display:grid;gap:8px}.main-actions button,#write{min-height:44px;width:100%;text-align:left}#status{font-size:13px;margin-top:12px;padding:8px}#files{max-height:190px;font-size:13px}#files pre{max-height:140px}#advanced{margin-top:12px}#advanced>.actions{margin:12px 0}#advanced button{font-size:12px;padding:7px 9px}#review-pane{margin-top:14px}#changes pre{max-height:140px}#changes{max-height:300px;overflow:auto}#write{margin-top:10px;text-align:center}#cancel{font-size:12px;padding:5px 9px;margin-top:8px}#context-files{margin-top:12px}#context-summary{font-size:13px}#advanced>summary{font-size:13px;color:#bbb}@media(max-width:500px){section{width:calc(100vw - 20px)}}';
-  root.append(h('style', { text: css + minimiseCss + simpleCss }),
+  // The panel is styled as a file folder: a manila tab carries the name and
+  // handle, the body below holds the three steps. It follows the system theme.
+  const css = `
+:host { all: initial; position: fixed; inset: 20px 20px auto auto; z-index: 2147483647;
+  --bg: #f6f7f9; --raised: #ffffff; --ink: #161a22; --muted: #5b6270; --line: #dde0e6;
+  --tab: #f0c54a; --tab-ink: #2a2105; --tab-edge: #d9ab2a;
+  --ok: #1d7f53; --ok-bg: #e5f4ec; --bad: #b83232; --bad-bg: #fbe9e9; --warn-bg: #fdf3d7;
+  --add: #e3f4e9; --add-ink: #155c3a; --del: #fbe7e7; --del-ink: #8c2424; --focus: #2d5be3;
+  --shadow: 0 1px 2px rgba(16,20,30,.08), 0 12px 32px rgba(16,20,30,.16);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  color: var(--ink); font: 13px/1.45 var(--sans); }
+@media (prefers-color-scheme: dark) { :host {
+  --bg: #1b1e25; --raised: #23272f; --ink: #eceef2; --muted: #a0a7b4; --line: #343944;
+  --tab: #e9bd43; --tab-ink: #231b03; --tab-edge: #b98f1c;
+  --ok: #5fd09a; --ok-bg: #173327; --bad: #ff8a8a; --bad-bg: #3a1c1f; --warn-bg: #3a3119;
+  --add: #16301f; --add-ink: #8fe0b0; --del: #3a1b1d; --del-ink: #ffaaa8; --focus: #8aa8ff;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 14px 36px rgba(0,0,0,.5); } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+section { width: min(360px, calc(100vw - 24px)); display: flex; flex-direction: column; max-height: calc(100dvh - 40px);
+  filter: drop-shadow(0 10px 24px rgba(16,20,30,.18)); }
+#drag { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%;
+  padding: 7px 8px 6px 12px; background: var(--tab); color: var(--tab-ink); border: 1px solid var(--tab-edge); border-bottom: 0;
+  border-radius: 9px 9px 0 0; cursor: grab; touch-action: none; user-select: none; }
+#drag:active { cursor: grabbing; }
+h1 { margin: 0; font: 700 14px/1 var(--mono); letter-spacing: -.01em; pointer-events: none; white-space: nowrap; }
+#folder-name { font: 12px/1 var(--mono); opacity: .8; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#minimise { margin-left: 6px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: var(--tab-ink); font: 600 16px/1 var(--sans); }
+#minimise:hover { background: rgba(0,0,0,.1); }
+.body { background: var(--bg); border: 1px solid var(--line); border-top: 3px solid var(--tab); border-radius: 0 12px 12px 12px;
+  padding: 12px; overflow: auto; overscroll-behavior: contain; }
+button { font: 500 13px/1.2 var(--sans); color: var(--ink); background: var(--raised); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 11px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, #drag:focus-visible, #launcher:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px; }
+.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.primary:hover { border-color: var(--ink); opacity: .9; }
+.steps { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.step { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 10px; width: 100%; min-height: 46px;
+  text-align: left; padding: 8px 12px 8px 10px; }
+.num { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid currentColor;
+  font: 600 11px/1 var(--mono); }
+.step .label { font-weight: 600; }
+.hint { font: 12px/1.2 var(--mono); color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step.primary .hint { color: inherit; opacity: .75; }
+.step.done .num { background: var(--ok); border-color: var(--ok); color: var(--raised); }
+.step.done .num::before { content: "\\2713"; font-family: var(--sans); }
+.step.done .num span { display: none; }
+#status { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--raised); border: 1px solid var(--line); color: var(--muted); }
+#status[data-tone="ok"] { background: var(--ok-bg); border-color: transparent; color: var(--ok); }
+#status[data-tone="error"] { background: var(--bad-bg); border-color: transparent; color: var(--bad); }
+#status[data-tone="warn"] { background: var(--warn-bg); border-color: transparent; color: var(--ink); }
+details { margin-top: 10px; }
+summary { cursor: pointer; padding: 4px 2px; color: var(--muted); font-weight: 600; border-radius: 4px; }
+summary:hover { color: var(--ink); }
+#context-files > summary, #advanced > summary { display: flex; justify-content: space-between; gap: 8px; }
+#context-files > summary::marker, #advanced > summary::marker { content: ""; }
+#context-files > summary::after, #advanced > summary::after { content: "Show"; font-weight: 500; }
+#context-files[open] > summary::after, #advanced[open] > summary::after { content: "Hide"; }
+.toolbar { display: flex; gap: 6px; margin: 6px 0; }
+.toolbar input { flex: 1; min-width: 0; font: 13px var(--sans); color: var(--ink); background: var(--raised);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; }
+.toolbar button, .small { padding: 6px 9px; font-size: 12px; }
+#files, #changes { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+#files:empty::before { content: "No files yet. Link a folder to list them."; display: block; padding: 10px; color: var(--muted); }
+.row { margin: 0; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.row > summary { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: var(--ink); font-weight: 400; border-radius: 0; }
+.row > summary::marker { content: ""; }
+.row input[type=checkbox] { margin: 0; accent-color: var(--ink); width: 15px; height: 15px; flex: none; }
+.path { font: 12px/1.35 var(--mono); overflow-wrap: anywhere; flex: 1; }
+.chip { flex: none; font: 600 11px/1 var(--sans); padding: 3px 6px; border-radius: 99px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.chip.new, .chip.modified { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+.chip.conflict, .chip.secret { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
+.stat { flex: none; font: 11px/1 var(--mono); color: var(--muted); }
+pre { margin: 0; padding: 8px 0; max-height: 220px; overflow: auto; background: var(--bg); border-top: 1px solid var(--line);
+  font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+pre > span { display: block; padding: 0 10px; }
+.add { background: var(--add); color: var(--add-ink); }
+.del { background: var(--del); color: var(--del-ink); }
+.gap { color: var(--muted); font-style: italic; }
+.plain { padding: 8px 10px; }
+#review-pane { margin-top: 10px; }
+#review-pane h2 { margin: 0 0 6px; font-size: 13px; }
+.review-actions { display: flex; gap: 6px; margin-top: 8px; }
+.review-actions #write { flex: 1; }
+#advanced .group { margin: 8px 0 12px; }
+#advanced h3 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#target-state { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+textarea { display: block; width: 100%; height: 96px; margin-bottom: 6px; resize: vertical; padding: 8px 10px; color: var(--ink);
+  background: var(--raised); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.45 var(--mono); }
+.footer { display: flex; justify-content: space-between; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+#exit { color: var(--bad); }
+#launcher { position: relative; width: 52px; height: 40px; margin-top: 8px; padding: 0; border: 1px solid var(--tab-edge);
+  border-radius: 3px 9px 9px 9px; background: var(--tab); color: var(--tab-ink); font: 700 14px/1 var(--mono);
+  box-shadow: var(--shadow); cursor: grab; touch-action: none; user-select: none; }
+#launcher::before { content: ""; position: absolute; left: -1px; top: -8px; width: 22px; height: 8px; background: var(--tab);
+  border: 1px solid var(--tab-edge); border-bottom: 0; border-radius: 5px 5px 0 0; }
+#launcher:active { cursor: grabbing; }
+#target-hint { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 32px);
+  padding: 10px 14px; background: var(--ink); color: var(--bg); border-radius: 10px; box-shadow: var(--shadow); font-size: 13px; }
+@media (max-width: 500px) { :host { inset: 10px 10px auto auto; } button { min-height: 40px; } }
+@media (prefers-reduced-motion: no-preference) { button, summary { transition: background-color .12s, border-color .12s, opacity .12s; } }
+`;
+  const step = (id, n, label, hint) => h('button', { id, className: 'step' },
+    h('span', { className: 'num', 'aria-hidden': 'true' }, h('span', { text: String(n) })),
+    h('span', { className: 'label', text: label }), h('span', { id: id + '-hint', className: 'hint', text: hint }));
+  const group = (title, ...kids) => h('div', { className: 'group' }, h('h3', { text: title }), ...kids);
+  root.append(h('style', { text: css }),
     h('section', { id: 'panel', 'aria-label': 'prompt-fs project bridge' },
-      h('header', { id: 'drag', tabindex: '0', 'aria-label': 'Move bridge: drag or use arrow keys' },
-        h('h1', { text: 'prompt-fs' }),
-        h('button', { id: 'minimise', text: '−', title: 'Minimise to floating icon', 'aria-label': 'Minimise bridge' })),
-      h('p', { id: 'folder', text: 'Connect your project to your AI chat.' }),
-      h('div', { className: 'main-actions' }, h('button', { id: 'link', text: 'Link folder' }),
-        h('button', { id: 'send', text: 'Send context' }), h('button', { id: 'latest', className: 'primary', text: 'Apply latest reply' })),
-      h('details', { id: 'context-files' }, h('summary', { id: 'context-summary', text: 'Files to share' }), h('div', { id: 'files' })),
-      h('div', { id: 'review-pane', hidden: '' }, h('h2', { text: 'Latest reply changes' }), h('div', { id: 'changes' }),
-        h('button', { id: 'write', className: 'primary', text: 'Save files' }), h('button', { id: 'cancel', text: 'Cancel' })),
-      h('div', { id: 'status', role: 'status', 'aria-live': 'polite', text: 'Link your folder to get started.' }),
-      h('details', { id: 'advanced' }, h('summary', { text: 'More' }),
-        h('div', { className: 'actions' }, h('button', { id: 'undo', text: 'Undo last batch' }), h('button', { id: 'export', text: 'Download backups' }),
-          h('button', { id: 'target', text: 'Choose chat box' }), h('button', { id: 'copy', text: 'Copy context' }), h('button', { id: 'scan', text: 'Refresh files' }), h('button', { id: 'fill', text: 'Fill selected context' })),
-        h('p', { id: 'target-state', text: 'Send context fills your draft. You send the message yourself.' }),
-        h('textarea', { id: 'source', 'aria-label': 'Manual response', placeholder: 'Manual fallback: paste a response here' }),
-        h('div', { className: 'actions' }, h('button', { id: 'grab', text: 'Read selection' }), h('button', { id: 'selection', text: 'Use selected text' }),
-          h('button', { id: 'preview', text: 'Preview pasted code' }), h('button', { id: 'apply', text: 'Save selected files' })),
-        h('button', { id: 'close', text: 'Hide bridge' }), h('button', { id: 'exit', text: 'Exit bridge', title: 'Remove bridge and discard its in-memory state' }))),
-    h('button', { id: 'launcher', hidden: '', title: 'Restore prompt-fs · drag to move', 'aria-label': 'Restore prompt-fs', 'aria-expanded': 'false', 'aria-controls': 'panel' },
+      h('header', { id: 'drag', tabindex: '0', 'aria-label': 'Move panel: drag or use arrow keys' },
+        h('h1', { text: 'prompt-fs' }), h('span', { id: 'folder-name' }),
+        h('button', { id: 'minimise', text: '–', title: 'Minimise', 'aria-label': 'Minimise panel' })),
+      h('div', { className: 'body' },
+        h('p', { id: 'folder', hidden: '', text: 'No folder linked' }),
+        h('div', { className: 'steps' },
+          step('link', 1, 'Link folder', 'Choose…'),
+          step('send', 2, 'Send files to chat', 'none selected'),
+          step('latest', 3, 'Apply latest reply', '')),
+        h('div', { id: 'review-pane', hidden: '' }, h('h2', { text: 'Changes in the latest reply' }), h('div', { id: 'changes' }),
+          h('div', { className: 'review-actions' },
+            h('button', { id: 'write', className: 'primary', text: 'Save files' }), h('button', { id: 'cancel', text: 'Discard' }))),
+        h('div', { id: 'status', role: 'status', 'aria-live': 'polite', text: 'Link your project folder to start.' }),
+        h('details', { id: 'context-files' }, h('summary', {}, h('span', { id: 'context-summary', text: 'Files to share' })),
+          h('div', { className: 'toolbar' },
+            h('input', { id: 'filter', type: 'search', placeholder: 'Filter files', 'aria-label': 'Filter files' }),
+            h('button', { id: 'select-all', text: 'All', title: 'Select every listed file except possible secrets' }),
+            h('button', { id: 'select-none', text: 'None' }),
+            h('button', { id: 'scan', text: 'Rescan', title: 'Read the folder again' })),
+          h('div', { id: 'files' })),
+        h('details', { id: 'advanced' }, h('summary', {}, h('span', { text: 'More tools' })),
+          group('Undo and backups', h('div', { className: 'actions' },
+            h('button', { id: 'undo', text: 'Undo last batch' }), h('button', { id: 'export', text: 'Download backups' }))),
+          group('Chat box', h('div', { className: 'actions' },
+            h('button', { id: 'target', text: 'Choose chat box' }), h('button', { id: 'copy', text: 'Copy files to clipboard' }),
+            h('button', { id: 'fill', text: 'Fill without rescanning' })),
+            h('p', { id: 'target-state', text: 'Send fills your draft. You send the message yourself.' })),
+          group('Reply not detected?',
+            h('textarea', { id: 'source', 'aria-label': 'Manual response', placeholder: 'Paste the AI reply here, or select it on the page and click Read selection.' }),
+            h('div', { className: 'actions' }, h('button', { id: 'grab', text: 'Read selection' }), h('button', { id: 'selection', text: 'Use selected text' }),
+              h('button', { id: 'preview', text: 'Preview pasted reply' }), h('button', { id: 'apply', text: 'Save checked files' }))),
+          h('div', { className: 'footer' },
+            h('button', { id: 'close', text: 'Minimise' }),
+            h('button', { id: 'exit', text: 'Close prompt-fs', title: 'Remove the panel and discard its in-memory state, including undo history' }))))),
+    h('button', { id: 'launcher', hidden: '', title: 'Restore prompt-fs (drag to move)', 'aria-label': 'Restore prompt-fs', 'aria-expanded': 'false', 'aria-controls': 'panel' },
       h('span', { text: 'pf', 'aria-hidden': 'true' })),
-    h('div', { id: 'target-hint', hidden: '', role: 'status', style: 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 32px);padding:12px 16px;background:#111;color:#fff;border:1px solid #ff744b;font-size:14px' }, 'Click your chat message box. Press Escape to cancel.'));
+    h('div', { id: 'target-hint', hidden: '', role: 'status' }, 'Click your chat message box. Press Escape to cancel.'));
   document.body.append(host);
   const $ = id => root.getElementById(id);
-  const say = text => { $('status').textContent = text; };
+  // Status tone: errors come from failed actions; success and warnings are read from the message.
+  const say = (text, tone) => {
+    tone ??= /^(Applied|Added|Copied|Original file contents restored|Found \d)/.test(text) ? 'ok'
+      : /failed|incomplete|blocked|conflict|changed since|refused|exceeds|Cannot|No supported|still generating|newest message is your prompt/i.test(text) ? 'warn' : 'info';
+    $('status').textContent = text; $('status').setAttribute('data-tone', tone);
+  };
+  // The three steps show what is done and highlight the next one to press.
+  function refreshSteps() {
+    const selected = inventory.filter(f => f.check?.checked).length, sent = baseline.size > 0, reviewing = review.length > 0;
+    const next = !dir ? 'link' : reviewing ? null : sent ? 'latest' : 'send';
+    const state = { link: !!dir, send: sent, latest: history.some(b => b.state === 'applied') };
+    for (const id of ['link', 'send', 'latest']) $(id).className = 'step' + (id === next ? ' primary' : '') + (state[id] && id !== next ? ' done' : '');
+    $('link-hint').textContent = dir ? dir.name : 'Choose…';
+    $('send-hint').textContent = !dir ? '' : selected ? `${selected} file${selected === 1 ? '' : 's'}` : 'none selected';
+    $('latest-hint').textContent = reviewing ? 'reviewing' : '';
+    $('folder-name').textContent = dir ? '/ ' + dir.name : '';
+  }
   let drag = null, minimised = false, expandedPosition = null, launcherPosition = null, suppressLauncherClick = false;
   function move(left, top) {
     const rect = host.getBoundingClientRect(), margin = 8;
@@ -124,6 +267,7 @@
   };
   $('drag').onkeydown = moveWithKeys; $('launcher').onkeydown = moveWithKeys;
   const keepVisible = () => { const rect = host.getBoundingClientRect(); move(rect.left, rect.top); };
+  refreshSteps();
   const sizeObserver = new ResizeObserver(keepVisible); sizeObserver.observe(host);
   window.addEventListener('resize', keepVisible);
   function pathCheck(path) {
@@ -212,9 +356,9 @@
     if (!directory) throw Error('Link a folder first.');
     if (await directory.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Error('Folder permission was not granted.');
   }
-  function clearReview() { review = []; stagedReply = null; $('changes').replaceChildren(); $('review-pane').hidden = true; }
+  function clearReview() { review = []; stagedReply = null; $('changes').replaceChildren(); $('review-pane').hidden = true; if ($('link-hint')) refreshSteps(); }
   $('cancel').onclick = clearReview;
-  function updateSaveLabel() { const count = review.filter(f => f.check.checked && !f.check.disabled).length; $('write').textContent = `Save ${count} file${count === 1 ? '' : 's'}`; }
+  function updateSaveLabel() { const count = review.filter(f => f.check.checked && !f.check.disabled).length; $('write').textContent = count ? `Save ${count} file${count === 1 ? '' : 's'}` : 'Nothing to save'; }
   function latestBatch() { return [...history].reverse().find(batch => batch.state === 'applied' || batch.state === 'recovery'); }
   function updateUndoLabel() { const batch = latestBatch(); $('undo').textContent = batch ? 'Undo last batch: ' + batch.folder : 'Undo last batch'; }
   function action(id, fn) {
@@ -222,8 +366,8 @@
       if (busy) return;
       busy = true; $('source').disabled = true;
       root.querySelectorAll('button').forEach(b => { if (!['minimise', 'close', 'launcher'].includes(b.id)) b.disabled = true; });
-      try { await fn(); } catch (e) { say(e.name === 'AbortError' ? 'Cancelled.' : e.message); }
-      finally { busy = false; $('source').disabled = false; root.querySelectorAll('button').forEach(b => b.disabled = false); updateUndoLabel(); }
+      try { await fn(); } catch (e) { e.name === 'AbortError' ? say('Cancelled.', 'info') : say(e.message, 'error'); }
+      finally { busy = false; $('source').disabled = false; root.querySelectorAll('button').forEach(b => b.disabled = false); updateUndoLabel(); refreshSteps(); }
     };
   }
   $('source').oninput = clearReview;
@@ -242,7 +386,7 @@
     dir = next; baseline.clear(); inventory = []; clearReview(); $('files').replaceChildren(); $('source').value = '';
     $('folder').textContent = 'Linked: ' + dir.name;
     await scanContext(); $('context-files').open = inventory.length > 0;
-    say(inventory.length ? 'Choose the files to share once, then click Send context. Apply latest reply reads the AI code for you.' : 'Folder linked. Apply latest reply can create named files here.');
+    say(inventory.length ? 'Folder linked. Tick the files to share, then press Send files to chat.' : 'Folder linked. It has no shareable text files, but Apply latest reply can create files here.', 'ok');
   });
   async function scanContext() {
     await permission(); const nextInventory = [], selected = new Set(inventory.filter(f => f.check?.checked).map(f => pathKey(f.path))); let total = 0, count = 0, skipped = 0;
@@ -265,11 +409,26 @@
       const check = h('input', { type: 'checkbox', 'aria-label': 'Share ' + f.path }); check.checked = selected.has(pathKey(f.path)) && !f.flag; f.check = check;
       check.onclick = event => event.stopPropagation();
       check.onchange = updateContextLabel;
-      $('files').append(h('details', {}, h('summary', {}, check, f.path + (f.flag ? ' — possible secret; review carefully' : '')), h('pre', { text: f.content })));
+      f.row = h('details', { className: 'row' }, h('summary', { title: 'Click to preview' }, check, h('span', { className: 'path', text: f.path }),
+        f.flag ? h('span', { className: 'chip secret', text: 'possible secret', title: 'Looks like it contains a key or password. Review before sharing.' }) : null),
+        h('pre', { className: 'plain', text: f.content }));
+      $('files').append(f.row);
     }
-    updateContextLabel(); say(`${inventory.length} files available; ${skipped} skipped. Choose what to share. Possible secrets start unchecked.`);
+    applyFilter(); updateContextLabel();
+    say(`${inventory.length} files found${skipped ? `, ${skipped} skipped` : ''}. Tick the ones to share.${inventory.some(f => f.flag) ? ' Possible secrets start unticked.' : ''}`);
   }
-  function updateContextLabel() { $('context-summary').textContent = `Files to share · ${inventory.filter(f => f.check?.checked).length} selected`; }
+  function updateContextLabel() {
+    const n = inventory.filter(f => f.check?.checked).length;
+    $('context-summary').textContent = inventory.length ? `Files to share (${n} of ${inventory.length})` : 'Files to share';
+    refreshSteps();
+  }
+  function applyFilter() {
+    const q = ($('filter').value || '').trim().toLowerCase();
+    for (const f of inventory) if (f.row) f.row.hidden = !!q && !f.path.toLowerCase().includes(q);
+  }
+  $('filter').oninput = applyFilter;
+  $('select-all').onclick = () => { for (const f of inventory) if (!f.row?.hidden && !f.flag) f.check.checked = true; updateContextLabel(); };
+  $('select-none').onclick = () => { for (const f of inventory) if (!f.row?.hidden) f.check.checked = false; updateContextLabel(); };
   action('scan', scanContext);
   async function prepareContext() {
     const chosen = inventory.filter(f => f.check.checked);
@@ -286,7 +445,7 @@
   action('copy', async () => {
     const { chosen, prompt } = await prepareContext();
     await navigator.clipboard.writeText(prompt); rememberContext(chosen);
-    say(`Copied ${chosen.length} selected files. Paste into your chat when ready. No prompt has been submitted or replaced.`);
+    say(`Copied ${chosen.length} file${chosen.length === 1 ? '' : 's'}. Paste them into your chat when ready.`, 'ok');
   });
   // Main prompt editors on supported chat sites (ChatGPT, Claude, Gemini, DeepSeek, AI Studio and others).
   const PROMPT_BOXES = '#prompt-textarea, div.ProseMirror[contenteditable="true"], rich-textarea .ql-editor, textarea#chat-input, ms-prompt-input-wrapper textarea, ms-autosize-textarea textarea, textarea[aria-label*="prompt" i], textarea[placeholder*="Ask" i], textarea[placeholder*="Message" i]';
@@ -349,11 +508,11 @@
   async function fillChat() {
     const { chosen, prompt } = await prepareContext();
     if (chatTarget && !usableChatBox(chatTarget)) {
-      chatTarget = null; throw Error('The chosen chat box was replaced or is unavailable. Click Choose chat box again.');
+      chatTarget = null; throw Error('The chosen chat box was replaced or is unavailable. Open More tools and click Choose chat box.');
     }
     if (!chatTarget) {
       const candidates = availableChatBoxes();
-      if (candidates.length !== 1) throw Error(candidates.length ? 'Several editable boxes found. Click Choose chat box, then click your message box.' : 'No supported chat box found. Choose one, or use Copy selected context.');
+      if (candidates.length !== 1) throw Error(candidates.length ? 'This page has several text boxes. Open More tools, click Choose chat box, then click your message box.' : 'No chat box found. Open More tools and use Choose chat box or Copy files to clipboard.');
       chatTarget = candidates[0];
     }
     const target = chatTarget, textarea = target.matches('textarea');
@@ -366,29 +525,29 @@
     target.focus();
     if (textarea) {
       const before = new InputEvent('beforeinput', { bubbles: true, composed: true, cancelable: true, inputType: 'insertText', data: addition });
-      if (!target.dispatchEvent(before)) throw Error('The editor declined auto-fill. Use Copy selected context.');
+      if (!target.dispatchEvent(before)) throw Error('The editor declined auto-fill. Use Copy files to clipboard in More tools.');
       if (target.value !== draft) throw Error('The draft changed while preparing auto-fill. Try again.');
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-      if (!setter) throw Error('This editor needs manual paste. Use Copy selected context.');
+      if (!setter) throw Error('This editor needs manual paste. Use Copy files to clipboard in More tools.');
       setter.call(target, draft + addition);
       target.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: addition }));
       target.setSelectionRange(target.value.length, target.value.length);
     } else {
       const selection = window.getSelection(), range = document.createRange();
       range.selectNodeContents(target); range.collapse(false); selection.removeAllRanges(); selection.addRange(range);
-      if (!document.execCommand('insertText', false, addition)) throw Error('This rich editor refused auto-fill. Use Copy selected context.');
+      if (!document.execCommand('insertText', false, addition)) throw Error('This rich editor refused auto-fill. Use Copy files to clipboard in More tools.');
     }
     // Give framework-controlled editors a chance to accept or reject the input.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const result = textarea ? target.value : target.innerText;
-    if (!target.isConnected || !same(result).startsWith(same(draft)) || !same(result).includes(same(prompt))) throw Error('The chat editor changed or rejected the inserted text. Inspect the draft, then use Copy selected context if needed.');
+    if (!target.isConnected || !same(result).startsWith(same(draft)) || !same(result).includes(same(prompt))) throw Error('The chat editor changed or rejected the inserted text. Inspect the draft, then use Copy files to clipboard in More tools if needed.');
     rememberContext(chosen); $('target-state').textContent = 'Chat box linked. Auto-fill preserves its current draft.';
-    minimise(); target.focus(); say(`Added ${chosen.length} selected files to your chat draft. Add your task and send when ready.`);
+    minimise(); target.focus(); say(`Added ${chosen.length} file${chosen.length === 1 ? '' : 's'} to your chat draft. Type your request and send it, then come back for step 3.`, 'ok');
   }
   action('fill', fillChat);
   action('send', async () => {
     await scanContext();
-    if (!inventory.some(f => f.check.checked)) { $('context-files').open = true; say('Tick the files you want to share, then click Send context.'); return; }
+    if (!inventory.some(f => f.check.checked)) { $('context-files').open = true; say('Tick the files you want to share, then press Send files to chat.'); return; }
     await fillChat();
   });
   async function runPreview() {
@@ -403,14 +562,56 @@
       check.checked = false; check.disabled = f.conflict || f.before === f.content;
       check.onchange = updateSaveLabel;
       check.onclick = event => event.stopPropagation(); f.check = check;
-      $('changes').append(h('details', {},
-        h('summary', {}, check, `${f.path} — ${f.conflict ? 'CONFLICT: changed since shared context' : f.before === f.content ? 'unchanged' : f.before === null ? 'new file' : 'modified'}`),
-        h('small', { text: 'Before (complete file)' }), h('pre', { className: 'old', text: f.before ?? '(does not exist)' }),
-        h('small', { text: 'After (complete file)' }), h('pre', { className: 'new', text: f.content })));
+      const kind = f.conflict ? 'conflict' : f.before === f.content ? 'unchanged' : f.before === null ? 'new' : 'modified';
+      const label = { conflict: 'edited since sharing', unchanged: 'unchanged', new: 'new file', modified: 'modified' }[kind];
+      const diff = kind === 'unchanged' ? null : lineDiff(f.before ?? '', f.content);
+      f.row = h('details', { className: 'row' },
+        h('summary', { title: 'Click to see the changes' }, check, h('span', { className: 'path', text: f.path }),
+          diff ? h('span', { className: 'stat', text: `+${diff.added} −${diff.removed}` }) : null,
+          h('span', { className: 'chip ' + kind, text: label })),
+        diff ? renderDiff(diff) : h('pre', { className: 'plain', text: 'No changes.' }));
+      $('changes').append(f.row);
     }
-    $('review-pane').hidden = false; updateSaveLabel();
-    say('Review the file changes below, then Save.');
+    $('review-pane').hidden = false; updateSaveLabel(); refreshSteps();
+    say('Check the changes below, untick anything you don\'t want, then save.', 'info');
   }
+/* Line diff for the review list: trims the shared start and end, then runs an
+ * LCS on the middle. Very large middles fall back to remove-all/add-all. */
+function lineDiff(before, after) {
+  const a = before === '' ? [] : before.split('\n'), b = after === '' ? [] : after.split('\n');
+  let start = 0; while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length, endB = b.length; while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+  const x = a.slice(start, endA), y = b.slice(start, endB), ops = [];
+  for (let i = 0; i < start; i++) ops.push([' ', a[i]]);
+  if (x.length * y.length <= 2_000_000) {
+    const n = x.length, m = y.length, t = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i][j] = x[i] === y[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && x[i] === y[j]) { ops.push([' ', x[i]]); i++; j++; }
+      else if (i < n && (j === m || t[i + 1][j] >= t[i][j + 1])) ops.push(['-', x[i++]]);
+      else ops.push(['+', y[j++]]);
+    }
+  } else { for (const l of x) ops.push(['-', l]); for (const l of y) ops.push(['+', l]); }
+  for (let i = endA; i < a.length; i++) ops.push([' ', a[i]]);
+  return { ops, added: ops.filter(o => o[0] === '+').length, removed: ops.filter(o => o[0] === '-').length };
+}
+
+function renderDiff({ ops }, context = 3, maxLines = 1500) {
+  const pre = document.createElement('pre'), keep = new Uint8Array(ops.length);
+  ops.forEach((o, i) => { if (o[0] !== ' ') for (let k = Math.max(0, i - context); k <= Math.min(ops.length - 1, i + context); k++) keep[k] = 1; });
+  let shown = 0, skipped = 0;
+  const line = (cls, text) => { const s = document.createElement('span'); if (cls) s.className = cls; s.textContent = text; pre.append(s); shown++; };
+  for (let i = 0; i < ops.length; i++) {
+    if (!keep[i]) { skipped++; continue; }
+    if (skipped) { line('gap', `… ${skipped} unchanged line${skipped === 1 ? '' : 's'}`); skipped = 0; }
+    if (shown >= maxLines) { line('gap', '… diff too long to show in full'); return pre; }
+    const [op, text] = ops[i]; line(op === '+' ? 'add' : op === '-' ? 'del' : '', op + ' ' + text);
+  }
+  if (skipped) line('gap', `… ${skipped} unchanged line${skipped === 1 ? '' : 's'}`);
+  return pre;
+}
+
 /* Browser helpers for the bridge. AI Studio structure was inspected in a live
  * authenticated tab: ms-chat-turn > .chat-turn-container.model.render,
  * .model-prompt-container, and ms-code-block ... pre > code.
@@ -456,7 +657,7 @@ function detectLatestReply(doc = document) {
   let candidates = [...doc.querySelectorAll(selector)].filter(node => !excluded(node) && !node.closest(userSelector));
   // A provider may nest assistant markers inside one message; use that message once.
   candidates = candidates.filter(node => !candidates.some(parent => parent !== node && parent.contains(node)));
-  if (!candidates.length) throw Error('Cannot identify the AI reply on this page. Select the reply and use Read selection in More, or paste it into the manual response box.');
+  if (!candidates.length) throw Error('Cannot identify the AI reply on this page. Select the reply on the page and use Read selection in More tools, or paste it there.');
   const latest = candidates.at(-1);
   // If you have sent a newer message, its reply has not arrived yet; never apply the older one.
   const newerPrompt = [...doc.querySelectorAll(userSelector)].some(node =>
@@ -599,7 +800,7 @@ function replyBlockLanguage(block, code, content) {
     updateSaveLabel();
     const count = review.filter(f => f.check.checked).length, conflicts = review.filter(f => f.conflict).length;
     if (conflicts) say(`${conflicts} file(s) changed since you shared context. Those files are blocked; send fresh context for them.`);
-    else if (count) say(`Found ${count} changed file(s) in the latest AI reply. Review, then Save.`);
+    else if (count) say(`Found ${count} changed file${count === 1 ? '' : 's'} in the latest reply. Check them below, then save.`, 'ok');
     else say('The latest AI files already match your folder. Nothing to save.');
   });
   function selectedFiles() {
@@ -692,7 +893,7 @@ function replyBlockLanguage(block, code, content) {
     }
     batch.state = 'applied';
     for (const f of files) baseline.set(pathKey(f.path), f.content);
-    clearReview(); say(`Applied ${files.length} file(s) to ${batch.folder}. This batch and all earlier backups are retained. Download recovery backups before closing or reloading.`);
+    clearReview(); say(`Applied ${files.length} file${files.length === 1 ? '' : 's'} to ${batch.folder}. Undo and backups are in More tools. Download backups before closing or reloading the tab.`, 'ok');
   }
   action('apply', applyFiles);
   action('write', async () => {

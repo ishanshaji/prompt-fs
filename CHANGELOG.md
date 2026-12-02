@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Redesigned the panel as a file folder with numbered steps that show what's done and highlight the next one. It follows the system's light or dark theme.
+- The review list now shows a line-by-line diff for each file, with added and removed line counts, instead of the full before and after.
+- Added a filter box and All / None buttons for choosing files.
+- Status messages are coloured for success, warnings and errors, and the More menu is grouped by task. Several buttons were renamed: Send context → Send files to chat, More → More tools, Exit bridge → Close prompt-fs.
 - Added support for ChatGPT, Claude, Gemini, DeepSeek, Microsoft Copilot, Mistral Le Chat, Grok and Perplexity alongside Google AI Studio.
 - Applying a reply is refused when your newest message has no AI reply yet, on every supported site.
 - Context filling now works with rich chat editors that turn line breaks into paragraphs.

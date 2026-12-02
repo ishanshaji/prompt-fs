@@ -118,7 +118,7 @@ function harness() {
     requestAnimationFrame(fn) { fn(); }, Event: class { constructor(type, attrs) { this.type = type; Object.assign(this, attrs); } }
   };
   vm.createContext(context);
-  const instrumented = script.replace(/\}\)\(\);\s*$/, 'globalThis.__test = { parse };})();');
+  const instrumented = script.replace(/\}\)\(\);\s*$/, 'globalThis.__test = { parse, lineDiff };})();');
   vm.runInContext(instrumented, context);
   const root = doc.getElementById('prompt-fs').shadowRoot;
   const get = id => { const e = root.getElementById(id); assert.ok(e, 'Missing control #' + id); return e; };
@@ -126,7 +126,7 @@ function harness() {
   const status = () => get('status').textContent;
   const link = async dir => { pickers.push(dir); await click('link'); };
   const preview = async files => { get('source').value = JSON.stringify({ version: 1, files }); get('source').oninput?.(); await click('preview'); for (const box of get('changes').querySelectorAll('input')) if (!box.disabled) box.checked = true; };
-  return { doc, root, context, blobs, clipboards, pickers, get, click, status, link, preview, parse: context.__test.parse, rerun() { vm.runInContext(script, context); } };
+  return { doc, root, context, blobs, clipboards, pickers, get, click, status, link, preview, parse: context.__test.parse, lineDiff: context.__test.lineDiff, rerun() { vm.runInContext(script, context); } };
 }
 
 const tests = [];
@@ -185,6 +185,22 @@ test('context sharing defaults to unchecked and never injects a page textarea', 
   await h.link(dir); await h.click('scan');
   const checkboxes = h.get('files').querySelectorAll('input'); assert.equal(checkboxes.length, 2); assert.ok(checkboxes.every(x => !x.checked));
   checkboxes[0].checked = true; await h.click('copy'); assert.equal(h.clipboards.length, 1); assert.equal(textarea.value, 'existing prompt');
+});
+
+test('review diff lists removed lines before added lines and counts them', () => {
+  const { lineDiff } = harness();
+  const d = lineDiff('a\nold\nz\n', 'a\nnew one\nnew two\nz\n');
+  assert.equal(JSON.stringify(d.ops.map(o => o.join(''))), JSON.stringify([' a', '-old', '+new one', '+new two', ' z', ' ']));
+  assert.equal(d.added, 2); assert.equal(d.removed, 1);
+  const created = lineDiff('', 'x\ny'); assert.equal(created.added, 2); assert.equal(created.removed, 0);
+});
+
+test('select all ticks listed files but never possible secrets', async () => {
+  const h = harness(), dir = new Directory('project', { 'main.js': 'code', 'config.json': '{"password":"super-secret-thing"}' });
+  await h.link(dir); await h.get('select-all').onclick();
+  const [config, main] = ['config.json', 'main.js'].map(p => h.get('files').querySelectorAll('input').find(x => x.attributes['aria-label'] === 'Share ' + p));
+  assert.equal(main.checked, true); assert.equal(config.checked, false);
+  await h.get('select-none').onclick(); assert.equal(main.checked, false);
 });
 
 test('preview detects an external edit before applying', async () => {

@@ -4,7 +4,7 @@ A Chrome extension that connects AI chat sites to a local project folder.
 
 Open the bridge from Chrome's toolbar on a supported chat, put selected project files into your chat draft, and save complete files from the latest model reply after reviewing the changes. No console pasting, API key, or local server is needed.
 
-![prompt-fs's three-button interface](docs/preview.png)
+![prompt-fs reviewing changes from an AI reply](docs/preview.png)
 
 ## Install locally
 
@@ -17,7 +17,7 @@ Open the bridge from Chrome's toolbar on a supported chat, put selected project 
 
 The extension is installed locally through Developer mode. This package is not a Chrome Web Store listing. Keep the extracted folder in place while the extension is installed.
 
-If you used an older console-script version, export any backups and use **Exit bridge** in that version before opening the extension.
+If you used an older console-script version, export any backups and use **Exit bridge** (now **Close prompt-fs**) in that version before opening the extension.
 
 ## Supported AI chats
 
@@ -33,37 +33,39 @@ If you used an older console-script version, export any backups and use **Exit b
 | Grok | `grok.com` | Best effort |
 | Perplexity | `www.perplexity.ai` | Best effort |
 
-**Send context** works on all of them: it finds the chat's message box, or you pick it with **More → Choose chat box**.
+**Send files to chat** works on all of them: it finds the chat's message box, or you pick it with **More tools → Choose chat box**.
 
-**Apply latest reply** looks for each site's AI-reply markers. "Tuned" sites have their markers built in; apart from AI Studio, these were checked against simulated pages, not the live sites, which need a login. On "best effort" sites, or if a site changes its layout, select the reply on the page and use **More → Read selection**, or paste it into the manual response box.
+**Apply latest reply** looks for each site's AI-reply markers. "Tuned" sites have their markers built in; apart from AI Studio, these were checked against simulated pages, not the live sites, which need a login. On "best effort" sites, or if a site changes its layout, select the reply on the page and use **More tools → Read selection**, or paste it into the manual response box.
 
 Code that a site shows outside the reply itself, such as Claude artifacts or ChatGPT canvas, is not read automatically. Ask for the files as code blocks in the reply instead.
 
 To add another site, add its address to `SUPPORTED_HOSTS` in `service-worker.js` and, if needed, its reply and message-box markers in `bridge.js`.
 
-## Use the three main buttons
+## Use the three steps
 
-### Link folder
+The panel looks like a file folder: the yellow tab shows the linked folder and is the handle for dragging the panel. Below it are three numbered steps. The next step to take is highlighted in dark, and finished steps get a green tick.
 
-Choose your project in the browser's folder picker. Under **Files to share**, select the files you want to include. Files start unchecked, and your selections are remembered while the bridge stays open.
+### 1. Link folder
 
-### Send context
+Choose your project in the browser's folder picker. Open **Files to share** and tick the files you want to include. Type in the filter box to find files, or use **All** and **None**. Files start unticked, files that look like they hold a key or password are marked **possible secret** and are never ticked by **All**, and your choices are remembered while the panel stays open. **Rescan** reads the folder again.
 
-Refresh the selected files and add their contents to your existing chat draft. Add your task and send the message yourself. The extension does not send the message for you.
+### 2. Send files to chat
 
-The bridge minimises to a floating **pf** icon. Click the icon to restore it. Both the panel and icon can be dragged around the page.
+Rereads the ticked files and adds them to your existing chat draft. Type your request and send the message yourself; the extension never sends it for you.
 
-### Apply latest reply
+The panel then shrinks to a small yellow **pf** folder. Click it to bring the panel back. Both the panel and the folder icon can be dragged around the page.
 
-Wait for the model to finish, then click **Apply latest reply**. The bridge fetches code from the newest model reply automatically; you do not need to copy, select, or paste the reply.
+### 3. Apply latest reply
 
-Review the proposed files, then click **Save N files** to write them to your linked folder. Changes to files edited since sharing or previewing are blocked.
+Wait for the AI to finish, then click **Apply latest reply**. The panel reads code from the newest AI reply automatically; you do not need to copy, select, or paste it.
 
-**More** contains Undo, Download backups, chat-box selection, clipboard copy, refresh, manual-response fallback, and Exit.
+Each file in the reply is listed as **new file**, **modified**, **unchanged** or **edited since sharing**, with a count of added and removed lines. Click a file to see its changes, with removed lines in red and added lines in green. Untick anything you don't want, then click **Save N files**. Files you edited after sharing them are blocked; **Discard** drops the whole reply.
+
+**More tools** holds undo and backup downloads, chat box choice and clipboard copy, the fallback for replies that aren't detected, and **Close prompt-fs**.
 
 ## How the model should return files
 
-Use **Send context** first: it includes instructions for returning complete files with paths.
+Use **Send files to chat** first: it includes instructions for returning complete files with paths.
 
 Each code block should start with a filename header:
 
@@ -108,7 +110,7 @@ Writes are sequential rather than one atomic filesystem transaction. Browser fol
 | --- | --- |
 | `activeTab` | Access the current tab after you click the toolbar icon. |
 | `scripting` | Run the bundled bridge on a supported AI chat page. |
-| `clipboardWrite` | Provide the optional **Copy context** fallback. |
+| `clipboardWrite` | Provide the optional **Copy files to clipboard** fallback. |
 
 The extension does not automatically run on every website, and it makes no direct network requests. It has no backend, analytics, or API-key requirement. Local file access is granted separately through the browser's folder picker.
 
@@ -119,8 +121,8 @@ Recovery downloads can contain private source code. Keep those files out of publ
 ## Compatibility and limits
 
 - Intended for the supported AI chats in desktop Chrome. A Chromium browser must support the File System Access API; Firefox and Safari are not supported by this package.
-- Chat sites change their page structure. If automatic fetching stops working, use the manual fallback under **More** and report the page behavior.
-- Context filling supports textareas and compatible rich text editors. Use **More → Choose chat box** if several editors are found, or **Copy context** if the site rejects generated input.
+- Chat sites change their page structure. If automatic fetching stops working, use the fallback under **More tools** and report the page behavior.
+- Context filling supports textareas and compatible rich text editors. Use **More tools → Choose chat box** if several editors are found, or **Copy files to clipboard** if the site rejects generated input.
 - Only UTF-8 text files are supported. Binary content is refused.
 - Up to 200 KB per file, 2 MB per response/context, and 100 file updates per batch.
 - Scanning stops at 10,000 entries or 20 directory levels.
@@ -145,7 +147,7 @@ Run the packaged tests with Node.js and npm:
 npm test
 ```
 
-Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 18 bridge regression checks and six extension-package checks against simulated APIs and files.
+Node.js 20 or newer is needed only for development tests; installation and normal use need no Node.js or package installation. The included tests run 20 bridge regression checks and six extension-package checks against simulated APIs and files.
 
 The unpacked extension was also loaded into a separate Chromium-based browser profile and exercised through its real toolbar action. That check verified the isolated folder-picker API, context filling, latest-reply import, simulated file writes, undo and toolbar restore. Native folder-picker dialogs and real project writes still need a manual trial in your Chrome installation.
 
