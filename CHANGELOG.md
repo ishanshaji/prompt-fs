@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- prompt-fs now lives in Chrome's side panel instead of a floating panel inside the chat page. Folder access, undo history and backups belong to the extension, so the chat site can never reach your folder. A small helper in the chat tab only fills the message box and reads replies.
+- The linked folder, last-shared files and undo history are saved and survive closing the panel, reloading the chat and restarting the browser. After a restart, one **Reconnect folder** click restores folder access. A save cut off by the browser closing is flagged for recovery.
+- New **Allow on AI chats** button (optional permission for the supported chat sites only) so the panel can reach a chat tab after it reloads without clicking the icon again.
+- New **Link a different folder** and **Forget folder and history** in More tools.
+- Clear messages when Brave has folder access turned off or Chrome blocks a folder.
+- Code moved into `src/sites.js`, `src/shared.js`, `src/agent.js`, `src/store.js` and `src/panel.css`; `src/styles.js` was removed.
 - Replies can now use SEARCH/REPLACE edit blocks for small changes to large files, and `DELETE: path` to remove files. Both show up in the review list as diffs and can be undone. An edit that doesn't match is marked "edit failed" and can't be saved.
 - Files listed in `.gitignore` (root and nested, with `!` exceptions) are skipped, with an option to turn this off.
 - The shared context includes an optional folder tree, and files are sent as fenced code blocks instead of JSON, which is easier for the AI to read and uses fewer tokens.

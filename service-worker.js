@@ -1,44 +1,33 @@
 'use strict';
+importScripts('src/sites.js');
+const sites = globalThis.promptFsSites;
 
-// Chat sites the bridge can open on. Each host must match exactly; subdomains
-// and look-alike domains are refused.
-const SUPPORTED_HOSTS = new Set([
-  'aistudio.google.com',   // Google AI Studio
-  'gemini.google.com',     // Gemini
-  'chatgpt.com',           // ChatGPT
-  'chat.openai.com',       // ChatGPT (older address)
-  'claude.ai',             // Claude
-  'chat.deepseek.com',     // DeepSeek
-  'copilot.microsoft.com', // Microsoft Copilot
-  'chat.mistral.ai',       // Mistral Le Chat
-  'grok.com',              // Grok
-  'www.perplexity.ai'      // Perplexity
-]);
-// Loaded in this order into the tab's isolated extension world.
-const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/edits.js', 'src/context.js', 'src/panel.js'];
-const UNSUPPORTED_TITLE = 'Open an AI chat (AI Studio, Gemini, ChatGPT, Claude, DeepSeek, Copilot, Le Chat, Grok or Perplexity), then click prompt-fs.';
-
-// The toolbar action grants temporary access to this tab. No all-sites access.
-chrome.action.onClicked.addListener(async tab => {
+// Clicking the toolbar icon (or Alt+Shift+P) opens the side panel. On a
+// supported chat it also starts the small helper in that tab, using the
+// one-tab access the click grants. No all-sites access is requested here.
+chrome.action.onClicked.addListener(tab => {
   if (!Number.isInteger(tab.id)) return;
-  const tabId = tab.id;
-  try {
-    const url = new URL(tab.url || '');
-    if (url.protocol !== 'https:' || !SUPPORTED_HOSTS.has(url.hostname)) {
-      await showStatus(tabId, '!', UNSUPPORTED_TITLE);
-      return;
-    }
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: BRIDGE_FILES,
-      world: 'ISOLATED'
-    });
-    await showStatus(tabId, '', 'Open or restore prompt-fs');
-  } catch (error) {
-    console.warn('prompt-fs could not open:', error.message);
-    await showStatus(tabId, '!', 'prompt-fs could not open. Reload the chat page and click again.');
-  }
+  // sidePanel.open must be called straight from the click, before any await.
+  const opening = Number.isInteger(tab.windowId)
+    ? chrome.sidePanel.open({ windowId: tab.windowId }).catch(error => console.warn('prompt-fs could not open its side panel:', error.message))
+    : Promise.resolve();
+  return opening.then(() => connect(tab));
 });
+
+async function connect(tab) {
+  const tabId = tab.id;
+  if (!tab.url || !sites.isSupported(tab.url)) {
+    await showStatus(tabId, '!', 'prompt-fs is open in the side panel. Switch this tab to a supported AI chat (AI Studio, Gemini, ChatGPT, Claude, DeepSeek, Copilot, Le Chat, Grok or Perplexity) to send files.');
+    return;
+  }
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: [...sites.agentFiles], world: 'ISOLATED' });
+    await showStatus(tabId, '', 'Open prompt-fs');
+  } catch (error) {
+    console.warn('prompt-fs could not connect to the chat tab:', error.message);
+    await showStatus(tabId, '!', 'prompt-fs could not connect to this chat. Reload the page and click again.');
+  }
+}
 
 async function showStatus(tabId, text, title) {
   // A tab may close during injection; do not leave rejected promises behind.

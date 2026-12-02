@@ -5,9 +5,15 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-// Load the bridge files in the same order the service worker injects them.
-const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/edits.js', 'src/context.js', 'src/panel.js'];
-const script = BRIDGE_FILES.map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n');
+// Load the side panel's scripts in the order sidepanel.html lists them. The
+// IndexedDB store is replaced by an in-memory one passed to each harness.
+const html = fs.readFileSync(path.join(__dirname, '..', 'sidepanel.html'), 'utf8');
+const PANEL_FILES = [...html.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).filter(file => file !== 'src/store.js');
+const script = PANEL_FILES.map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n');
+// The chat-tab helper runs in the same fake page; panel messages reach it directly.
+const AGENT_FILES = ['src/shared.js', 'src/edits.js', 'src/replies.js', 'src/agent.js'];
+const agentScript = AGENT_FILES.map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n');
+const memoryStore = () => { const data = new Map(); return { data, get: async key => data.get(key), set: async (key, value) => { data.set(key, value); }, delete: async key => { data.delete(key); } }; };
 
 class Element {
   constructor(tag = 'div', doc) {
@@ -64,8 +70,8 @@ class Directory {
       const parts = path.split('/'); while (parts.length > 1) { parts.pop(); this.shared.directories.add(parts.join('/') + '/'); }
     }
   }
-  async requestPermission() { return 'granted'; }
-  async queryPermission() { return 'granted'; }
+  async requestPermission() { this.shared.permission = 'granted'; return 'granted'; }
+  async queryPermission() { return this.shared.permission || 'granted'; }
   async isSameEntry(other) { return other.shared === this.shared && other.prefix === this.prefix; }
   async getDirectoryHandle(name, { create = false } = {}) {
     const prefix = this.prefix + name + '/';
@@ -103,7 +109,7 @@ class Directory {
     }
   }
 }
-function harness() {
+function harness({ store = memoryStore() } = {}) {
   const doc = { clicked: [], queries: [], activeElement: null, documentElement: { clientWidth: 1440 }, createElement(tag) { return new Element(tag, doc); }, createTextNode(t) { const e = new Element('#text', doc); e.textContent = t; return e; } };
   doc.body = new Element('body', doc); doc.getElementById = id => doc.body.getElementById(id);
   doc.querySelectorAll = selector => { doc.queries.push(selector); return doc.body.querySelectorAll(selector); };
@@ -111,9 +117,17 @@ function harness() {
   doc.createRange = () => ({ node: null, selectNodeContents(node) { this.node = node; } });
   const blobs = [], clipboards = [], pickers = [];
   const window = { innerHeight: 900, addEventListener() {}, removeEventListener() {}, getSelection: () => ({ toString: () => '' }), showDirectoryPicker: async () => { if (!pickers.length) throw Error('No test picker result'); return pickers.shift(); } };
+  let agentListener = null;
+  const chrome = {
+    runtime: { id: 'test', onMessage: { addListener(fn) { agentListener = fn; } } },
+    tabs: { query: async () => [{ id: 1, url: 'https://chatgpt.com/' }], get: async () => ({ id: 1, url: 'https://chatgpt.com/' }),
+      sendMessage: (tabId, msg) => new Promise((resolve, reject) => { if (!agentListener) return reject(Error('No receiver')); agentListener(msg, { id: 'test' }, resolve); }) },
+    scripting: { executeScript: async () => [] }, permissions: { contains: async () => true, request: async () => true }
+  };
   const context = {
+    chrome, location: { search: '' }, promptFs: { store }, URLSearchParams,
     document: doc, window, console, TextEncoder, TextDecoder, Blob, Map, Set, Date, JSON, AbortController,
-    URL: { createObjectURL(blob) { blobs.push(blob); return 'blob:test'; }, revokeObjectURL() {} },
+    URL: class extends URL { static createObjectURL(blob) { blobs.push(blob); return 'blob:test'; } static revokeObjectURL() {} },
     ResizeObserver: class { observe() {} disconnect() {} },
     navigator: { clipboard: { async writeText(value) { clipboards.push(value); } } },
     confirm: () => true, alert() {}, setTimeout() {}, clearTimeout() {},
@@ -122,13 +136,15 @@ function harness() {
   vm.createContext(context);
   const instrumented = script.replace(/\}\)\(\);\s*$/, 'globalThis.__test = { parse, lineDiff };})();');
   vm.runInContext(instrumented, context);
-  const root = doc.getElementById('prompt-fs').shadowRoot;
+  chrome.scripting.executeScript = async () => { vm.runInContext(agentScript, context); return []; };
+  const root = doc;
   const get = id => { const e = root.getElementById(id); assert.ok(e, 'Missing control #' + id); return e; };
   const click = async id => { await get(id).click(); };
   const status = () => get('status').textContent;
   const link = async dir => { pickers.push(dir); await click('link'); };
   const preview = async files => { get('source').value = JSON.stringify({ version: 1, files }); get('source').oninput?.(); await click('preview'); for (const box of get('changes').querySelectorAll('input')) if (!box.disabled) box.checked = true; };
-  return { doc, root, context, blobs, clipboards, pickers, get, click, status, link, preview, parse: context.__test.parse, lineDiff: context.__test.lineDiff, rerun() { vm.runInContext(script, context); } };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  return { doc, root, context, store, blobs, clipboards, pickers, get, click, status, link, preview, settle, parse: context.__test.parse, lineDiff: context.__test.lineDiff };
 }
 
 const tests = [];
@@ -164,24 +180,46 @@ test('file reads and undo preserve the UTF-8 BOM exactly', async () => {
   await h.click('export'); const backup = JSON.parse(await h.blobs.at(-1).text()); assert.equal(backup.batches[0].files[0].before, before);
 });
 
-test('rerunning preserves the existing panel and its state', async () => {
-  const h = harness(), old = h.doc.getElementById('prompt-fs');
-  h.get('source').value = 'keep me'; h.rerun();
-  assert.ok(h.doc.getElementById('prompt-fs') === old, 'Rerun replaced the existing panel');
-  assert.equal(h.get('source').value, 'keep me');
+test('folder, sent files and undo history survive closing and reopening the panel', async () => {
+  const store = memoryStore(), dir = new Directory('project', { 'main.js': 'old\n' });
+  const first = harness({ store });
+  await first.link(dir); await first.preview([{ path: 'main.js', content: 'new\n' }]); await first.click('apply');
+  assert.equal(dir.shared.files.get('main.js'), 'new\n');
+  const second = harness({ store }); await second.settle();
+  assert.match(second.status(), /Reconnected to project/);
+  assert.match(second.get('undo').textContent, /project/);
+  await second.click('undo'); assert.equal(dir.shared.files.get('main.js'), 'old\n');
 });
 
-test('dragging keeps panel inside the viewport and ignores button presses', () => {
-  const h = harness(), host = h.doc.getElementById('prompt-fs'), header = h.get('drag');
-  header.onpointerdown({ button: 0, target: h.get('close'), pointerId: 1, clientX: 40, clientY: 40, preventDefault() {} });
-  header.onpointermove({ pointerId: 1, clientX: 500, clientY: 400 }); assert.equal(host.style.left, undefined);
-  header.onpointerdown({ button: 0, target: header, pointerId: 2, clientX: 40, clientY: 40, preventDefault() {} });
-  header.onpointermove({ pointerId: 2, clientX: -10000, clientY: -10000 }); assert.equal(host.style.left, '8px'); assert.equal(host.style.top, '8px');
-  header.onpointermove({ pointerId: 2, clientX: 10000, clientY: 10000 }); assert.equal(host.style.left, '692px'); assert.equal(host.style.top, '292px');
-  header.onpointerup({ pointerId: 2 });
+test('after a browser restart the folder needs one Reconnect click, keeping history', async () => {
+  const store = memoryStore(), dir = new Directory('project', { 'main.js': 'old\n' });
+  const first = harness({ store });
+  await first.link(dir); await first.preview([{ path: 'main.js', content: 'new\n' }]); await first.click('apply');
+  dir.shared.permission = 'prompt'; // Chrome forgets the grant after a restart.
+  const second = harness({ store }); await second.settle();
+  assert.match(second.status(), /Reconnect folder/); assert.equal(second.get('link-label').textContent, 'Reconnect folder');
+  assert.equal(second.get('files').querySelectorAll('input').length, 0, 'No folder access until reconnecting');
+  await second.click('link');
+  assert.match(second.status(), /Reconnected to project/); assert.equal(second.get('files').querySelectorAll('input').length, 1);
+  await second.click('undo'); assert.equal(dir.shared.files.get('main.js'), 'old\n');
 });
 
-test('context sharing defaults to unchecked and never injects a page textarea', async () => {
+test('a save cut off by closing the browser is flagged for recovery', async () => {
+  const store = memoryStore(), dir = new Directory('project', { 'main.js': 'old\n' });
+  store.data.set('session', { version: 1, dir, baseline: [], history: [{ directory: dir, folder: 'project', created: 'x', state: 'applying', files: [{ path: 'main.js', before: 'old\n', content: 'new\n', attempted: true, restored: false }] }] });
+  const h = harness({ store }); await h.settle();
+  assert.match(h.status(), /interrupted/);
+  await h.preview([{ path: 'main.js', content: 'other\n' }]); await h.click('apply');
+  assert.match(h.status(), /needs recovery/); assert.equal(dir.shared.files.get('main.js'), 'old\n');
+});
+
+test('Forget folder clears the saved session', async () => {
+  const store = memoryStore(), dir = new Directory('project', { 'main.js': 'a' });
+  const h = harness({ store }); await h.link(dir); assert.ok(store.data.has('session'));
+  await h.click('forget'); assert.ok(!store.data.has('session')); assert.equal(h.get('link-label').textContent, 'Link folder');
+});
+
+test('context sharing defaults to unchecked and copy leaves page text boxes alone', async () => {
   const h = harness(), dir = new Directory('project', { 'main.js': 'code', 'config.json': '{"password":"super-secret-thing"}', '.env': 'hidden' });
   const textarea = h.doc.createElement('textarea'); textarea.value = 'existing prompt'; h.doc.body.append(textarea);
   await h.link(dir); await h.click('scan');

@@ -1,31 +1,14 @@
-// The floating panel: folder access, file selection, chat filling, review,
-// saving, undo and backups. Loaded after styles.js, diff.js and replies.js.
+// The side panel: folder access, file selection, review, saving, undo and
+// backups. It runs on the extension's own page, so chat sites never get access
+// to your folder. It asks the helper in the chat tab (agent.js) to fill the
+// message box and read replies.
 (() => {
   'use strict';
-  const existing = document.getElementById('prompt-fs');
-  if (existing) {
-    const launcher = existing.shadowRoot?.getElementById('launcher');
-    if (launcher && !launcher.hidden) launcher.click();
-    else existing.shadowRoot?.getElementById('drag')?.focus();
-    if (existing.getAttribute('data-prompt-fs-version') !== 'simple-1') {
-      const oldRoot = existing.shadowRoot;
-      const status = oldRoot?.getElementById('status');
-      if (status) status.textContent = 'An older version of this panel is open. Download any backups, click Close prompt-fs, then click the toolbar icon again.';
-      const more = oldRoot?.getElementById('advanced'); if (more) more.open = true;
-      console.info('To open the new version: download backups, click Close prompt-fs, then click the toolbar icon again.');
-    }
-    console.info('prompt-fs is already open. Its folder and recovery data have been kept.');
-    return;
-  }
-  const LIMIT = 2_000_000, FILE_LIMIT = 200_000, BACKUP_LIMIT = 20_000_000;
-  const excluded = /^(node_modules|\.git|dist|build|\.next|\.vscode|coverage|vendor|\.prompt-fs-backups)$/i;
-  const sensitive = /(^|\/)(\.env(?:\..*)?|.*\.(pem|key|p12|pfx)|credentials(?:\..*)?|secrets?(?:\..*)?|id_(?:rsa|ed25519)|package-lock\.json|yarn\.lock)$/i;
-  const secret = /-----BEGIN .*PRIVATE KEY-----|(?:api[_-]?key|secret|password|access[_-]?token)["']?\s*[=:]\s*["']?[^\s"']{12,}|\b(?:ghp_|sk_live_|sk-|AKIA)[A-Za-z0-9_-]{12,}/i;
-  const extension = /\.(html|css|scss|js|mjs|cjs|jsx|ts|tsx|json|py|md|txt|yaml|yml|toml|rs|go|java|vue|svelte|sql)$/i;
-  const bytes = text => new TextEncoder().encode(text).length;
-  const pathKey = path => path.normalize('NFC').toLowerCase();
+  const promptFs = globalThis.promptFs, sites = globalThis.promptFsSites;
+  const { LIMIT, FILE_LIMIT, excluded, sensitive, secret, extension, bytes, pathKey, parse } = promptFs;
+  const BACKUP_LIMIT = 20_000_000;
   let dir = null, busy = false, review = [], inventory = [], baseline = new Map(), history = [];
-  let chatTarget = null, choosingChat = false, stagedReply = null;
+  let stagedReply = null, needsReconnect = false;
   const h = (tag, attrs = {}, ...kids) => {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -36,9 +19,8 @@
     for (const child of kids) if (child != null) e.append(typeof child === 'string' ? document.createTextNode(child) : child);
     return e;
   };
-  const host = h('div', { id: 'prompt-fs', 'data-prompt-fs-version': 'simple-1' });
-  const root = host.attachShadow({ mode: 'open' });
-  const { css, lineDiff, renderDiff, detectLatestReply, filesFromReply, deletePath, isEditScript, applyEdits,
+  const root = document;
+  const { lineDiff, renderDiff, isEditScript, applyEdits,
     compileIgnore, isIgnored, folderTree, estimateTokens, formatTokens, buildContext } = globalThis.promptFs;
   // Remembered per folder name in the extension's own storage: ticked paths and options, never file contents.
   const store = globalThis.chrome?.storage?.local;
@@ -48,53 +30,50 @@
   let restoreSelection = null;
   const step = (id, n, label, hint) => h('button', { id, className: 'step' },
     h('span', { className: 'num', 'aria-hidden': 'true' }, h('span', { text: String(n) })),
-    h('span', { className: 'label', text: label }), h('span', { id: id + '-hint', className: 'hint', text: hint }));
+    h('span', { id: id + '-label', className: 'label', text: label }), h('span', { id: id + '-hint', className: 'hint', text: hint }));
   const group = (title, ...kids) => h('div', { className: 'group' }, h('h3', { text: title }), ...kids);
-  root.append(h('style', { text: css }),
-    h('section', { id: 'panel', 'aria-label': 'prompt-fs project bridge' },
-      h('header', { id: 'drag', tabindex: '0', 'aria-label': 'Move panel: drag or use arrow keys' },
-        h('h1', { text: 'prompt-fs' }), h('span', { id: 'folder-name' }),
-        h('button', { id: 'minimise', text: '–', title: 'Minimise', 'aria-label': 'Minimise panel' })),
-      h('div', { className: 'body' },
-        h('p', { id: 'folder', hidden: '', text: 'No folder linked' }),
-        h('div', { className: 'steps' },
-          step('link', 1, 'Link folder', 'Choose…'),
-          step('send', 2, 'Send files to chat', 'none selected'),
-          step('latest', 3, 'Apply latest reply', '')),
-        h('div', { id: 'review-pane', hidden: '' }, h('h2', { text: 'Changes in the latest reply' }), h('div', { id: 'changes' }),
-          h('div', { className: 'review-actions' },
-            h('button', { id: 'write', className: 'primary', text: 'Save files' }), h('button', { id: 'cancel', text: 'Discard' }))),
-        h('div', { id: 'status', role: 'status', 'aria-live': 'polite', text: 'Link your project folder to start.' }),
-        h('details', { id: 'context-files' }, h('summary', {}, h('span', { id: 'context-summary', text: 'Files to share' })),
-          h('div', { className: 'toolbar' },
-            h('input', { id: 'filter', type: 'search', placeholder: 'Filter files', 'aria-label': 'Filter files' })),
-          h('div', { className: 'toolbar' },
-            h('button', { id: 'select-all', text: 'All', title: 'Tick every listed file except possible secrets' }),
-            h('button', { id: 'select-none', text: 'None' }),
-            h('button', { id: 'changed', text: 'Changed', title: 'Tick only files edited since your last send' }),
-            h('button', { id: 'scan', text: 'Rescan', title: 'Read the folder again' })),
-          h('div', { className: 'options' },
-            h('label', {}, h('input', { id: 'opt-gitignore', type: 'checkbox' }), 'Skip .gitignore files'),
-            h('label', {}, h('input', { id: 'opt-tree', type: 'checkbox' }), 'Send folder tree')),
-          h('div', { id: 'files' })),
-        h('details', { id: 'advanced' }, h('summary', {}, h('span', { text: 'More tools' })),
-          group('Undo and backups', h('div', { className: 'actions' },
-            h('button', { id: 'undo', text: 'Undo last batch' }), h('button', { id: 'export', text: 'Download backups' }))),
-          group('Chat box', h('div', { className: 'actions' },
-            h('button', { id: 'target', text: 'Choose chat box' }), h('button', { id: 'copy', text: 'Copy files to clipboard' }),
-            h('button', { id: 'fill', text: 'Fill without rescanning' })),
-            h('p', { id: 'target-state', text: 'Send fills your draft. You send the message yourself.' })),
-          group('Reply not detected?',
-            h('textarea', { id: 'source', 'aria-label': 'Manual response', placeholder: 'Paste the AI reply here, or select it on the page and click Read selection.' }),
-            h('div', { className: 'actions' }, h('button', { id: 'grab', text: 'Read selection' }), h('button', { id: 'selection', text: 'Use selected text' }),
-              h('button', { id: 'preview', text: 'Preview pasted reply' }), h('button', { id: 'apply', text: 'Save checked files' }))),
-          h('div', { className: 'footer' },
-            h('button', { id: 'close', text: 'Minimise' }),
-            h('button', { id: 'exit', text: 'Close prompt-fs', title: 'Remove the panel and discard its in-memory state, including undo history' }))))),
-    h('button', { id: 'launcher', hidden: '', title: 'Restore prompt-fs (drag to move)', 'aria-label': 'Restore prompt-fs', 'aria-expanded': 'false', 'aria-controls': 'panel' },
-      h('span', { text: 'pf', 'aria-hidden': 'true' })),
-    h('div', { id: 'target-hint', hidden: '', role: 'status' }, 'Click your chat message box. Press Escape to cancel.'));
-  document.body.append(host);
+  document.body.append(
+    h('header', { id: 'drag' },
+      h('h1', { text: 'prompt-fs' }), h('span', { id: 'folder-name' })),
+    h('main', { className: 'body' },
+      h('p', { id: 'folder', hidden: '', text: 'No folder linked' }),
+      h('div', { id: 'chat', className: 'chat-line' },
+        h('span', { id: 'chat-state', text: 'Checking this tab…' }),
+        h('button', { id: 'allow-sites', className: 'small', hidden: '', text: 'Allow on AI chats', title: 'Let prompt-fs reach supported AI chat tabs without clicking its icon after every reload' })),
+      h('div', { className: 'steps' },
+        step('link', 1, 'Link folder', 'Choose…'),
+        step('send', 2, 'Send files to chat', 'none selected'),
+        step('latest', 3, 'Apply latest reply', '')),
+      h('div', { id: 'review-pane', hidden: '' }, h('h2', { text: 'Changes in the latest reply' }), h('div', { id: 'changes' }),
+        h('div', { className: 'review-actions' },
+          h('button', { id: 'write', className: 'primary', text: 'Save files' }), h('button', { id: 'cancel', text: 'Discard' }))),
+      h('div', { id: 'status', role: 'status', 'aria-live': 'polite', text: 'Link your project folder to start.' }),
+      h('details', { id: 'context-files' }, h('summary', {}, h('span', { id: 'context-summary', text: 'Files to share' })),
+        h('div', { className: 'toolbar' },
+          h('input', { id: 'filter', type: 'search', placeholder: 'Filter files', 'aria-label': 'Filter files' })),
+        h('div', { className: 'toolbar' },
+          h('button', { id: 'select-all', text: 'All', title: 'Tick every listed file except possible secrets' }),
+          h('button', { id: 'select-none', text: 'None' }),
+          h('button', { id: 'changed', text: 'Changed', title: 'Tick only files edited since your last send' }),
+          h('button', { id: 'scan', text: 'Rescan', title: 'Read the folder again' })),
+        h('div', { className: 'options' },
+          h('label', {}, h('input', { id: 'opt-gitignore', type: 'checkbox' }), 'Skip .gitignore files'),
+          h('label', {}, h('input', { id: 'opt-tree', type: 'checkbox' }), 'Send folder tree')),
+        h('div', { id: 'files' })),
+      h('details', { id: 'advanced' }, h('summary', {}, h('span', { text: 'More tools' })),
+        group('Undo and backups', h('div', { className: 'actions' },
+          h('button', { id: 'undo', text: 'Undo last batch' }), h('button', { id: 'export', text: 'Download backups' }))),
+        group('Chat box', h('div', { className: 'actions' },
+          h('button', { id: 'target', text: 'Choose chat box' }), h('button', { id: 'copy', text: 'Copy files to clipboard' }),
+          h('button', { id: 'fill', text: 'Fill without rescanning' })),
+          h('p', { id: 'target-state', text: 'Send fills your draft. You send the message yourself.' })),
+        group('Reply not detected?',
+          h('textarea', { id: 'source', 'aria-label': 'Manual response', placeholder: 'Paste the AI reply here, or select it on the chat page and click Read selection.' }),
+          h('div', { className: 'actions' }, h('button', { id: 'grab', text: 'Read selection' }), h('button', { id: 'selection', text: 'Use selected text' }),
+            h('button', { id: 'preview', text: 'Preview pasted reply' }), h('button', { id: 'apply', text: 'Save checked files' }))),
+        group('Folder', h('div', { className: 'actions' },
+          h('button', { id: 'relink', text: 'Link a different folder' }),
+          h('button', { id: 'forget', text: 'Forget folder and history', title: 'Remove the saved folder access, undo history and backups from this browser' }))))));
   const $ = id => root.getElementById(id);
   // Status tone: errors come from failed actions; success and warnings are read from the message.
   const say = (text, tone) => {
@@ -105,138 +84,17 @@
   // The three steps show what is done and highlight the next one to press.
   function refreshSteps() {
     const selected = inventory.filter(f => f.check?.checked).length, sent = baseline.size > 0, reviewing = review.length > 0;
-    const next = !dir ? 'link' : reviewing ? null : sent ? 'latest' : 'send';
-    const state = { link: !!dir, send: sent, latest: history.some(b => b.state === 'applied') };
+    const next = !dir || needsReconnect ? 'link' : reviewing ? null : sent ? 'latest' : 'send';
+    const state = { link: !!dir && !needsReconnect, send: sent, latest: history.some(b => b.state === 'applied') };
+    $('link-label').textContent = needsReconnect ? 'Reconnect folder' : 'Link folder';
     for (const id of ['link', 'send', 'latest']) $(id).className = 'step' + (id === next ? ' primary' : '') + (state[id] && id !== next ? ' done' : '');
     $('link-hint').textContent = dir ? dir.name : 'Choose…';
+    if (dir) document.title = 'prompt-fs: ' + dir.name;
     const tokens = inventory.reduce((sum, f) => sum + (f.check?.checked ? f.tokens || 0 : 0), 0);
     $('send-hint').textContent = !dir ? '' : selected ? `${selected} file${selected === 1 ? '' : 's'} · ~${formatTokens(tokens)} tok` : 'none selected';
     $('send-hint').title = selected ? `About ${tokens.toLocaleString()} tokens of file contents` : '';
     $('latest-hint').textContent = reviewing ? 'reviewing' : '';
     $('folder-name').textContent = dir ? '/ ' + dir.name : '';
-  }
-  let drag = null, minimised = false, expandedPosition = null, launcherPosition = null, suppressLauncherClick = false;
-  function move(left, top) {
-    const rect = host.getBoundingClientRect(), margin = 8;
-    host.style.right = 'auto'; host.style.bottom = 'auto';
-    host.style.left = Math.max(margin, Math.min(left, document.documentElement.clientWidth - rect.width - margin)) + 'px';
-    host.style.top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin)) + 'px';
-  }
-  function minimise() {
-    if (minimised) return;
-    const rect = host.getBoundingClientRect();
-    expandedPosition = { left: rect.left, top: rect.top };
-    minimised = true; $('panel').hidden = true; $('launcher').hidden = false;
-    move(launcherPosition?.left ?? rect.right - 56, launcherPosition?.top ?? rect.top);
-    $('launcher').focus();
-  }
-  function restore() {
-    if (!minimised) return;
-    if (choosingChat) stopChoosingChat();
-    const rect = host.getBoundingClientRect(); launcherPosition = { left: rect.left, top: rect.top };
-    minimised = false; $('launcher').hidden = true; $('panel').hidden = false;
-    move(expandedPosition?.left ?? rect.left, expandedPosition?.top ?? rect.top);
-    $('drag').focus();
-  }
-  $('minimise').onclick = minimise; $('close').onclick = minimise;
-  $('launcher').onclick = event => {
-    if (suppressLauncherClick && event.detail !== 0) { suppressLauncherClick = false; return; }
-    suppressLauncherClick = false; restore();
-  };
-  $('launcher').onpointerdown = event => {
-    if (event.button !== 0 || drag) return;
-    const rect = host.getBoundingClientRect(); suppressLauncherClick = false;
-    drag = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top,
-      startX: event.clientX, startY: event.clientY, launcher: true };
-    $('launcher').setPointerCapture(event.pointerId);
-  };
-  $('launcher').onpointermove = event => {
-    if (drag?.id !== event.pointerId || !drag.launcher) return;
-    if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 4) suppressLauncherClick = true;
-    if (suppressLauncherClick) move(event.clientX - drag.x, event.clientY - drag.y);
-  };
-  $('drag').onpointerdown = event => {
-    if (event.button !== 0 || event.target.closest('button') || drag) return;
-    const rect = host.getBoundingClientRect();
-    drag = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
-    $('drag').setPointerCapture(event.pointerId); event.preventDefault();
-  };
-  $('drag').onpointermove = event => { if (drag?.id === event.pointerId) move(event.clientX - drag.x, event.clientY - drag.y); };
-  const stopDrag = event => { if (drag?.id === event.pointerId) drag = null; };
-  $('drag').onpointerup = stopDrag; $('drag').onpointercancel = stopDrag; $('drag').onlostpointercapture = stopDrag;
-  $('launcher').onpointerup = stopDrag; $('launcher').onpointercancel = stopDrag; $('launcher').onlostpointercapture = stopDrag;
-  const moveWithKeys = event => {
-    if (event.target !== $('drag') && event.target !== $('launcher')) return;
-    const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-    if (!offsets[event.key]) return;
-    event.preventDefault(); const rect = host.getBoundingClientRect(), step = event.shiftKey ? 40 : 10;
-    move(rect.left + offsets[event.key][0] * step, rect.top + offsets[event.key][1] * step);
-  };
-  $('drag').onkeydown = moveWithKeys; $('launcher').onkeydown = moveWithKeys;
-  const keepVisible = () => { const rect = host.getBoundingClientRect(); move(rect.left, rect.top); };
-  refreshSteps();
-  const sizeObserver = new ResizeObserver(keepVisible); sizeObserver.observe(host);
-  window.addEventListener('resize', keepVisible);
-  function pathCheck(path) {
-    if (typeof path !== 'string' || !path || path.length > 240 || path !== path.trim() || /[\\:\x00-\x1f<>"|?*]/.test(path)) throw Error('Invalid file path: ' + path);
-    if (path.split('/').some(p => !p || p === '.' || p === '..' || /[. ]$/.test(p) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(p) || excluded.test(p))) throw Error('Unsafe file path: ' + path);
-    if (sensitive.test(path)) throw Error('Sensitive destination blocked: ' + path);
-    return path;
-  }
-  function headerPath(line) {
-    const plain = line.match(/^\s*FILE:\s*(.*?)\s*$/i);
-    if (plain) return plain[1];
-    const match = line.match(/^\s*(\/\/|#|<!--|\/\*)\s*FILE:\s*(.*?)\s*$/i);
-    if (!match) return null;
-    let path = match[2];
-    if (match[1] === '<!--') { if (!path.endsWith('-->')) throw Error('Close the FILE header HTML comment.'); path = path.slice(0, -3).trim(); }
-    if (match[1] === '/*') { if (!path.endsWith('*/')) throw Error('Close the FILE header block comment.'); path = path.slice(0, -2).trim(); }
-    return path;
-  }
-  function validateFiles(files) {
-    if (!Array.isArray(files) || !files.length || files.length > 100) throw Error('Provide 1–100 files with FILE headers or a JSON manifest.');
-    const seen = new Set(); let total = 0;
-    for (const f of files) {
-      if (!f || typeof f !== 'object') throw Error('Every file needs a path and content.');
-      pathCheck(f.path);
-      if (f.delete === true) { f.content = ''; }
-      if (typeof f.content !== 'string' || f.content.includes('\0') || new TextDecoder('utf-8', { ignoreBOM: true }).decode(new TextEncoder().encode(f.content)) !== f.content || bytes(f.content) > FILE_LIMIT) throw Error('Invalid UTF-8 text content or file over 200 KB: ' + f.path);
-      total += bytes(f.content); const key = pathKey(f.path);
-      if (seen.has(key)) throw Error('Duplicate destination: ' + f.path); seen.add(key);
-    }
-    if (total > LIMIT) throw Error('Combined file content exceeds 2 MB.');
-    for (const key of seen) {
-      const parts = key.split('/');
-      for (let i = 1; i < parts.length; i++) if (seen.has(parts.slice(0, i).join('/'))) throw Error('A destination is also a parent directory.');
-    }
-    return files.map(({ path, content, delete: remove }) => remove === true ? { path, content: '', delete: true } : { path, content });
-  }
-  function parse(text) {
-    if (bytes(text) > LIMIT) throw Error('Response exceeds 2 MB.');
-    const trimmed = text.trim();
-    if (trimmed.startsWith('{')) {
-      const obj = JSON.parse(trimmed);
-      if (!obj || obj.version !== 1) throw Error('Manifest needs version: 1 and files: [].');
-      return validateFiles(obj.files);
-    }
-    const lines = text.replace(/\r\n/g, '\n').split('\n'), files = [];
-    for (let i = 0; i < lines.length; i++) {
-      const fence = lines[i].match(/^\s*(`{3,}|~{3,})[^`~]*$/); if (!fence) continue;
-      const marker = fence[1], body = []; let closed = false;
-      while (++i < lines.length) {
-        if (new RegExp('^\\s*' + marker[0] + '{' + marker.length + ',}\\s*$').test(lines[i])) { closed = true; break; }
-        body.push(lines[i]);
-      }
-      if (!closed) throw Error('Unclosed code fence.');
-      const path = headerPath(body[0] || ''), removed = deletePath(body[0] || '');
-      if (removed !== null && !body.slice(1).join('').trim()) files.push({ path: removed, content: '', delete: true });
-      else if (path !== null) files.push({ path, content: body.slice(1).join('\n') + '\n' });
-      else if (body.join('\n').trim().startsWith('{')) {
-        let obj; try { obj = JSON.parse(body.join('\n')); } catch { continue; }
-        if (obj?.version === 1 && Array.isArray(obj.files)) files.push(...obj.files);
-      }
-    }
-    return validateFiles(files);
   }
   async function parent(path, directory, create = false) {
     const parts = path.split('/'); let current = directory;
@@ -274,32 +132,70 @@
     $(id).onclick = async () => {
       if (busy) return;
       busy = true; $('source').disabled = true;
-      root.querySelectorAll('button').forEach(b => { if (!['minimise', 'close', 'launcher'].includes(b.id)) b.disabled = true; });
+      root.querySelectorAll('button').forEach(b => { if (b.id !== 'allow-sites') b.disabled = true; });
       try { await fn(); } catch (e) { e.name === 'AbortError' ? say('Cancelled.', 'info') : say(e.message, 'error'); }
       finally { busy = false; $('source').disabled = false; root.querySelectorAll('button').forEach(b => b.disabled = false); updateUndoLabel(); refreshSteps(); }
     };
   }
   $('source').oninput = clearReview;
-  const warnBeforeLeave = event => { if (history.length || busy) { event.preventDefault(); event.returnValue = ''; } };
-  window.addEventListener('beforeunload', warnBeforeLeave);
-  $('exit').onclick = () => {
-    if (busy) return;
-    if (history.length && !confirm('Closing discards in-memory undo and recovery backups. Download all recovery backups first if needed. Close anyway?')) return;
-    stopChoosingChat(); sizeObserver.disconnect(); window.removeEventListener('resize', keepVisible);
-    window.removeEventListener('beforeunload', warnBeforeLeave); host.remove();
-  };
-  action('link', async () => {
-    if (!window.showDirectoryPicker) throw Error('Folder access needs a supported desktop Chromium browser and a secure page.');
-    if (history.some(batch => batch.state === 'recovery')) throw Error('Finish recovery or download all backups before closing and switching projects.');
-    const next = await window.showDirectoryPicker({ mode: 'readwrite' });
-    dir = next; baseline.clear(); inventory = []; clearReview(); $('files').replaceChildren(); $('source').value = '';
+  async function pickFolder() {
+    if (!window.showDirectoryPicker) throw Error(navigator.brave ? 'Brave turns off folder access by default. Open brave://flags/#file-system-access-api, set it to Enabled, then restart Brave.' : 'Folder access needs a desktop Chromium browser such as Chrome or Edge.');
+    if (history.some(batch => batch.state === 'recovery')) throw Error('Finish recovery or download all backups before switching projects.');
+    let next;
+    try { next = await window.showDirectoryPicker({ mode: 'readwrite' }); }
+    catch (e) { if (e.name === 'SecurityError' || /system|blocked/i.test(e.message)) throw Error("Chrome doesn't allow that folder (system folders and some WSL paths are blocked). Pick a folder inside your projects or home folder."); throw e; }
+    dir = next; needsReconnect = false; baseline.clear(); inventory = []; clearReview(); $('files').replaceChildren(); $('source').value = '';
     $('folder').textContent = 'Linked: ' + dir.name;
     const prefs = await loadPrefs(dir.name);
     $('opt-gitignore').checked = prefs.gitignore ?? true; $('opt-tree').checked = prefs.tree ?? true;
     restoreSelection = prefs.selected || null;
-    await scanContext(); $('context-files').open = inventory.length > 0;
+    await scanContext(); $('context-files').open = inventory.length > 0; await saveSession();
     say(inventory.length ? 'Folder linked. Tick the files to share, then press Send files to chat.' : 'Folder linked. It has no shareable text files, but Apply latest reply can create files here.', 'ok');
+  }
+  async function reconnect() {
+    // requestPermission must run straight from the click, before any other await.
+    if (await dir.requestPermission({ mode: 'readwrite' }) !== 'granted') throw Error('Folder access was not granted. Click Reconnect folder to try again, or link a different folder in More tools.');
+    needsReconnect = false; await scanContext(); $('context-files').open = inventory.length > 0;
+    say(`Reconnected to ${dir.name}.`, 'ok');
+  }
+  action('link', () => needsReconnect && dir ? reconnect() : pickFolder());
+  action('relink', pickFolder);
+  action('forget', async () => {
+    if (history.length && !confirm('This removes the saved folder access and all undo history and backups from this browser. Download backups first if you may need them. Continue?')) return;
+    await promptFs.store.delete('session');
+    dir = null; needsReconnect = false; baseline.clear(); history = []; inventory = []; clearReview();
+    $('files').replaceChildren(); $('source').value = ''; $('folder-name').textContent = '';
+    updateContextLabel(); say('Folder and history forgotten. Link a folder to start again.', 'info');
   });
+
+  // ---- Saved session -----------------------------------------------------------
+  async function saveSession() {
+    try {
+      await promptFs.store.set('session', { version: 1, dir, baseline: [...baseline],
+        history: history.map(({ directory, folder, created, files, state }) => ({ directory, folder, created, files, state })) });
+    } catch (e) { console.warn('prompt-fs could not save its session:', e); }
+  }
+  async function loadSession() {
+    let saved = null;
+    try { saved = await promptFs.store.get('session'); } catch {}
+    if (saved?.version === 1) {
+      // A batch cut off mid-save (browser closed) needs checking before anything else is saved.
+      history = (saved.history || []).map(batch => batch.state === 'applying' ? { ...batch, state: 'recovery' } : batch);
+      baseline = new Map(saved.baseline || []);
+      if (saved.dir) {
+        dir = saved.dir;
+        const prefs = await loadPrefs(dir.name);
+        $('opt-gitignore').checked = prefs.gitignore ?? true; $('opt-tree').checked = prefs.tree ?? true;
+        restoreSelection = prefs.selected || null;
+        let access = 'prompt'; try { access = await dir.queryPermission({ mode: 'readwrite' }); } catch {}
+        if (access === 'granted') { try { await scanContext(); say(`Reconnected to ${dir.name}.`, 'ok'); } catch (e) { say(e.message, 'error'); } }
+        else { needsReconnect = true; say(`Click Reconnect folder to restore access to ${dir.name}. Your undo history was kept.`, 'info'); }
+      }
+      if (history.some(batch => batch.state === 'recovery')) say('A save was interrupted last time. Open More tools and use Undo last batch, or download backups.', 'warn');
+    }
+    updateUndoLabel(); refreshSteps(); updateChatState();
+  }
+
   async function scanContext() {
     await permission(); const nextInventory = [], useGitignore = $('opt-gitignore').checked; let total = 0, count = 0, skipped = 0, ignored = 0;
     const selected = new Set((restoreSelection ?? inventory.filter(f => f.check?.checked).map(f => f.path)).map(pathKey)); restoreSelection = null;
@@ -375,105 +271,69 @@
   }
   action('copy', async () => {
     const { chosen, prompt } = await prepareContext();
-    await navigator.clipboard.writeText(prompt); rememberContext(chosen);
+    await navigator.clipboard.writeText(prompt); rememberContext(chosen); await saveSession();
     say(`Copied ${chosen.length} file${chosen.length === 1 ? '' : 's'}. Paste them into your chat when ready.`, 'ok');
   });
-  // Main prompt editors on supported chat sites (ChatGPT, Claude, Gemini, DeepSeek, AI Studio and others).
-  const PROMPT_BOXES = '#prompt-textarea, div.ProseMirror[contenteditable="true"], rich-textarea .ql-editor, textarea#chat-input, ms-prompt-input-wrapper textarea, ms-autosize-textarea textarea, textarea[aria-label*="prompt" i], textarea[placeholder*="Ask" i], textarea[placeholder*="Message" i]';
-  function usableChatBox(node) {
-    if (!node || !node.isConnected || node.getRootNode() === root || node.ownerDocument !== document) return false;
-    if (!(node.matches('textarea') || node.matches('[contenteditable="true"], [contenteditable="plaintext-only"]'))) return false;
-    if (node.disabled || node.readOnly || node.closest('[inert], [aria-hidden="true"], [aria-disabled="true"], [aria-readonly="true"]')) return false;
-    const style = getComputedStyle(node), rect = node.getBoundingClientRect();
-    return style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0' && rect.width > 0 && rect.height > 0;
+  // ---- Talking to the chat tab -------------------------------------------------
+  // The panel targets the active tab in its own window. For testing, ?tab=<id>
+  // pins a specific tab.
+  const pinnedTab = Number(new URLSearchParams(location.search).get('tab')) || null;
+  async function chatTab() {
+    if (pinnedTab) return chrome.tabs.get(pinnedTab);
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return tab;
   }
-  function availableChatBoxes() {
-    const candidates = new Set();
-    function find(scope) {
-      for (const node of scope.querySelectorAll('textarea, [contenteditable="true"], [contenteditable="plaintext-only"]')) {
-        if (usableChatBox(node) && !node.parentElement?.isContentEditable) candidates.add(node);
-      }
-      for (const node of scope.querySelectorAll('*')) if (node.shadowRoot && node !== host) find(node.shadowRoot);
-    }
-    find(document);
-    const all = [...candidates];
-    if (all.length > 1) {
-      const preferred = all.filter(node => node.matches(PROMPT_BOXES));
-      if (preferred.length === 1) return preferred;
-    }
-    return all;
+  const noAccess = () => Object.assign(Error("prompt-fs can't reach this tab. Click the prompt-fs icon while on your AI chat, or press Allow on AI chats above."), { access: true });
+  async function ensureAgent(tab) {
+    if (!tab?.id) throw Error('Open your AI chat in this window first.');
+    if (tab.url && !sites.isSupported(tab.url)) throw Error('This tab is not a supported AI chat. Switch to ChatGPT, Claude, Gemini, AI Studio or another supported chat.');
+    try { const pong = await chrome.tabs.sendMessage(tab.id, { to: 'prompt-fs-agent', type: 'ping' }); if (pong?.ok) return; } catch {}
+    try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: [...sites.agentFiles] }); }
+    catch (e) { throw /permission|cannot access|must request/i.test(e.message) ? noAccess() : e; }
   }
-  function stopChoosingChat() {
-    choosingChat = false; $('target-hint').hidden = true;
-    document.removeEventListener('pointerdown', chooseChatPointer, true);
-    document.removeEventListener('click', chooseChatClick, true);
-    document.removeEventListener('keydown', chooseChatKey, true);
+  async function agent(type, payload = {}) {
+    const tab = await chatTab();
+    await ensureAgent(tab);
+    let reply;
+    try { reply = await chrome.tabs.sendMessage(tab.id, { to: 'prompt-fs-agent', type, ...payload }); }
+    catch { throw Error('The chat tab did not answer. Reload it, then try again.'); }
+    if (reply?.error) throw Error(reply.error);
+    return reply;
   }
-  function chooseChatPointer(event) {
-    const path = event.composedPath();
-    if (path.includes(host)) return;
-    event.preventDefault(); event.stopPropagation();
-    const target = path.find(node => node?.matches && usableChatBox(node));
-    const box = target || path.find(node => node?.closest)?.closest('textarea, [contenteditable="true"], [contenteditable="plaintext-only"]');
-    if (!usableChatBox(box)) { $('target-hint').textContent = 'Click an editable chat message box. Escape cancels.'; return; }
-    chatTarget = box; stopChoosingChat(); restore();
-    $('target-state').textContent = 'Chat box chosen. Auto-fill will append to its current draft.';
-    say('Chat box selected. Select project files and click Auto-fill chat.');
-    box.focus();
+  async function updateChatState() {
+    let text = 'Open your AI chat in this window.', allow = false;
+    try {
+      const tab = await chatTab();
+      if (tab?.url) text = sites.isSupported(tab.url) ? 'Chat: ' + new URL(tab.url).hostname : 'This tab is not a supported AI chat.';
+      else if (tab) { text = 'Chat tab not connected yet. Click the prompt-fs icon on it, or allow access.'; allow = true; }
+      if (allow && await chrome.permissions.contains({ origins: sites.origins() })) allow = false;
+    } catch {}
+    $('chat-state').textContent = text; $('allow-sites').hidden = !allow;
   }
-  function chooseChatClick(event) {
-    if (event.composedPath().includes(host)) return;
-    event.preventDefault(); event.stopImmediatePropagation();
+  $('allow-sites').onclick = async () => {
+    // Must be called straight from the click so Chrome shows its permission prompt.
+    const granted = await chrome.permissions.request({ origins: sites.origins() }).catch(() => false);
+    say(granted ? 'prompt-fs can now reach supported AI chat tabs, including after reloads.' : 'Access not granted. You can still click the prompt-fs icon on your chat tab each time.', granted ? 'ok' : 'info');
+    updateChatState();
+  };
+  if (globalThis.chrome?.tabs?.onActivated) {
+    chrome.tabs.onActivated.addListener(updateChatState);
+    chrome.tabs.onUpdated.addListener((id, change) => { if (change.url || change.status === 'complete') updateChatState(); });
   }
-  function chooseChatKey(event) {
-    if (event.key !== 'Escape') return;
-    event.preventDefault(); event.stopPropagation(); stopChoosingChat(); restore(); say('Chat box selection cancelled.');
-  }
+
   action('target', async () => {
-    stopChoosingChat(); minimise(); choosingChat = true;
-    $('target-hint').textContent = 'Click your chat message box. Press Escape to cancel.'; $('target-hint').hidden = false;
-    document.addEventListener('pointerdown', chooseChatPointer, true);
-    document.addEventListener('click', chooseChatClick, true);
-    document.addEventListener('keydown', chooseChatKey, true);
+    say('Click your message box in the chat. Press Escape there to cancel.', 'info');
+    const result = await agent('choose');
+    if (result.cancelled) { say('Chat box selection cancelled.', 'info'); return; }
+    $('target-state').textContent = 'Chat box chosen. Send appends to its current draft.';
+    say('Chat box chosen. Tick your files, then press Send files to chat.', 'ok');
   });
   async function fillChat() {
     const { chosen, prompt } = await prepareContext();
-    if (chatTarget && !usableChatBox(chatTarget)) {
-      chatTarget = null; throw Error('The chosen chat box was replaced or is unavailable. Open More tools and click Choose chat box.');
-    }
-    if (!chatTarget) {
-      const candidates = availableChatBoxes();
-      if (candidates.length !== 1) throw Error(candidates.length ? 'This page has several text boxes. Open More tools, click Choose chat box, then click your message box.' : 'No chat box found. Open More tools and use Choose chat box or Copy files to clipboard.');
-      chatTarget = candidates[0];
-    }
-    const target = chatTarget, textarea = target.matches('textarea');
-    const draft = textarea ? target.value : target.innerText;
-    const same = textarea ? text => text : text => text.replace(/\s+/g, ' ').trim();
-    if (same(draft).includes(same(prompt))) { say('This context is already in the chosen draft. Nothing added.'); return; }
-    const addition = (draft.trim() ? '\n\n' : '') + prompt + (draft.trim() ? '' : '\n\nMY TASK: ');
-    if (bytes(draft + addition) > LIMIT) throw Error('Draft plus context exceeds 2 MB. Select fewer files.');
-    if (textarea && target.maxLength >= 0 && (draft + addition).length > target.maxLength) throw Error('The chat box length limit would be exceeded. Select fewer files.');
-    target.focus();
-    if (textarea) {
-      const before = new InputEvent('beforeinput', { bubbles: true, composed: true, cancelable: true, inputType: 'insertText', data: addition });
-      if (!target.dispatchEvent(before)) throw Error('The editor declined auto-fill. Use Copy files to clipboard in More tools.');
-      if (target.value !== draft) throw Error('The draft changed while preparing auto-fill. Try again.');
-      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-      if (!setter) throw Error('This editor needs manual paste. Use Copy files to clipboard in More tools.');
-      setter.call(target, draft + addition);
-      target.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: addition }));
-      target.setSelectionRange(target.value.length, target.value.length);
-    } else {
-      const selection = window.getSelection(), range = document.createRange();
-      range.selectNodeContents(target); range.collapse(false); selection.removeAllRanges(); selection.addRange(range);
-      if (!document.execCommand('insertText', false, addition)) throw Error('This rich editor refused auto-fill. Use Copy files to clipboard in More tools.');
-    }
-    // Give framework-controlled editors a chance to accept or reject the input.
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const result = textarea ? target.value : target.innerText;
-    if (!target.isConnected || !same(result).startsWith(same(draft)) || !same(result).includes(same(prompt))) throw Error('The chat editor changed or rejected the inserted text. Inspect the draft, then use Copy files to clipboard in More tools if needed.');
-    rememberContext(chosen); $('target-state').textContent = 'Chat box linked. Auto-fill preserves its current draft.';
-    minimise(); target.focus(); say(`Added ${chosen.length} file${chosen.length === 1 ? '' : 's'} to your chat draft. Type your request and send it, then come back for step 3.`, 'ok');
+    const result = await agent('fill', { prompt });
+    if (result.already) { say('These files are already in the chat draft. Nothing added.', 'info'); return; }
+    rememberContext(chosen); await saveSession();
+    say(`Added ${chosen.length} file${chosen.length === 1 ? '' : 's'} to your chat draft. Type your request and send it, then come back for step 3.`, 'ok');
   }
   action('fill', fillChat);
   action('send', async () => {
@@ -517,11 +377,10 @@
 
   action('latest', async () => {
     await permission(); clearReview();
-    const scope = detectLatestReply(document);
-    const files = filesFromReply(scope, { parse, headerPath, validateFiles, inventoryPaths: inventory.map(f => f.path) });
+    const { files, replyId } = await agent('latest', { inventoryPaths: inventory.map(f => f.path) });
     $('source').value = JSON.stringify({ version: 1, files });
     await runPreview();
-    stagedReply = { scope, fingerprint: JSON.stringify(files) };
+    stagedReply = { replyId, fingerprint: JSON.stringify(files) };
     for (const f of review) f.check.checked = !f.check.disabled;
     updateSaveLabel();
     const count = review.filter(f => f.check.checked).length, conflicts = review.filter(f => f.conflict).length, failed = review.filter(f => f.error).length;
@@ -530,44 +389,17 @@
     else if (count) say(`Found ${count} changed file${count === 1 ? '' : 's'} in the latest reply. Check them below, then save.`, 'ok');
     else say('The latest AI files already match your folder. Nothing to save.');
   });
-  function selectedFiles() {
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || !selection.toString().trim()) throw Error('Select one complete response on the page first.');
-    const range = selection.getRangeAt(0), ancestor = range.commonAncestorContainer;
-    const scope = ancestor.nodeType === 1 ? ancestor : ancestor.parentElement;
-    const blocks = [];
-    const fullySelected = pre => {
-      const contents = document.createRange(); contents.selectNodeContents(pre);
-      return range.compareBoundaryPoints(0, contents) <= 0 && range.compareBoundaryPoints(2, contents) >= 0;
-    };
-    if (scope?.matches('pre') && fullySelected(scope)) blocks.push(scope);
-    for (const pre of scope?.querySelectorAll('pre') || []) if (fullySelected(pre)) blocks.push(pre);
-    if (!blocks.length) return parse(selection.toString());
-    const files = [];
-    for (const pre of blocks) {
-      const text = (pre.querySelector('code') || pre).textContent || '';
-      if (bytes(text) > LIMIT) throw Error('Selected code block exceeds 2 MB.');
-      const newline = text.indexOf('\n'), first = newline === -1 ? text : text.slice(0, newline).replace(/\r$/, ''), path = headerPath(first);
-      if (deletePath(first) !== null && !text.slice(first.length).trim()) files.push({ path: deletePath(first), content: '', delete: true });
-      else if (path !== null) files.push({ path, content: newline === -1 ? '' : text.slice(newline + 1) });
-      else {
-        let obj; try { obj = JSON.parse(text.trim()); } catch { continue; }
-        if (obj?.version === 1 && Array.isArray(obj.files)) files.push(...obj.files);
-      }
-    }
-    return validateFiles(files);
-  }
   action('grab', async () => {
-    clearReview(); const files = selectedFiles();
+    clearReview(); const { files } = await agent('selectedFiles');
     const manifest = JSON.stringify({ version: 1, files }, null, 2);
     if (bytes(manifest) > LIMIT) throw Error('Selected response including formatting exceeds 2 MB. Select fewer files.');
     $('source').value = manifest;
     if (dir) await runPreview(); else say(`Imported ${files.length} selected file(s). Link a folder, then paste this manifest again for that project.`);
   });
   action('selection', async () => {
-    const text = window.getSelection()?.toString(); if (!text?.trim()) throw Error('Select one answer first, or paste it.');
+    const { text } = await agent('selectedText');
     if (bytes(text) > LIMIT) throw Error('Selection exceeds 2 MB.');
-    $('source').value = text; clearReview(); say('Selection loaded. Use Preview changes for JSON or Markdown; Import selected code handles complete rendered code blocks.');
+    $('source').value = text; clearReview(); say('Selection loaded. Click Preview pasted reply to check it.', 'info');
   });
   action('preview', runPreview);
   function recoverySnapshot() {
@@ -603,7 +435,7 @@
     if (used + needed > BACKUP_LIMIT || history.length >= 20) throw Error('Recovery history limit reached. Download all backups, then close and reopen to start a new session.');
     for (const f of files) if (await read(f.path) !== f.before) throw Error('File changed after preview: ' + f.path + '. Preview again.');
     const batch = { directory: dir, folder: dir.name, created: new Date().toISOString(), files, state: 'applying' };
-    history.push(batch);
+    history.push(batch); await saveSession();
     try {
       for (const f of files) {
         if (await read(f.path, batch.directory) !== f.before) throw Error('File changed during apply: ' + f.path);
@@ -617,20 +449,19 @@
       for (const f of [...files].reverse().filter(f => f.attempted)) {
         try { await restoreChecked(f, batch.directory); } catch (r) { failures.push(f.path + ': ' + r.message); }
       }
-      batch.state = failures.length ? 'recovery' : 'rolled-back'; clearReview();
+      batch.state = failures.length ? 'recovery' : 'rolled-back'; await saveSession(); clearReview();
       say('Apply failed: ' + e.message + '\n' + (failures.length ? 'Recovery incomplete:\n' + failures.join('\n') + '\nOriginal snapshots are retained. Download all recovery backups.' : 'Attempted writes restored to their original contents. Backups retained; empty created directories may remain.'));
       return;
     }
     batch.state = 'applied';
     for (const f of files) { if (f.content === null) baseline.delete(pathKey(f.path)); else baseline.set(pathKey(f.path), f.content); }
-    clearReview(); say(`Applied ${files.length} file${files.length === 1 ? '' : 's'} to ${batch.folder}. Undo and backups are in More tools. Download backups before closing or reloading the tab.`, 'ok');
+    await saveSession(); clearReview(); say(`Applied ${files.length} file${files.length === 1 ? '' : 's'} to ${batch.folder}. Undo and backups are in More tools. Undo history is kept even if you close the panel or restart the browser.`, 'ok');
   }
   action('apply', applyFiles);
   action('write', async () => {
     if (stagedReply) {
-      const scope = detectLatestReply(document);
-      const files = filesFromReply(scope, { parse, headerPath, validateFiles, inventoryPaths: inventory.map(f => f.path) });
-      if (scope !== stagedReply.scope || JSON.stringify(files) !== stagedReply.fingerprint) { clearReview(); throw Error('The AI reply changed after preview. Click Apply latest reply again.'); }
+      const { files, replyId } = await agent('latest', { inventoryPaths: inventory.map(f => f.path) });
+      if (replyId !== stagedReply.replyId || JSON.stringify(files) !== stagedReply.fingerprint) { clearReview(); throw Error('The AI reply changed after preview. Click Apply latest reply again.'); }
     }
     await applyFiles();
   });
@@ -649,7 +480,8 @@
         if (dir === batch.directory) { if (f.before === null) baseline.delete(pathKey(f.path)); else baseline.set(pathKey(f.path), f.before); }
       } catch (e) { failures.push(f.path + ': ' + e.message); }
     }
-    batch.state = failures.length ? 'recovery' : 'undone'; clearReview();
+    batch.state = failures.length ? 'recovery' : 'undone'; await saveSession(); clearReview();
     say(failures.length ? 'Undo incomplete in ' + batch.folder + ':\n' + failures.join('\n') + '\nAll recovery snapshots retained. Download backups.' : 'Original file contents restored in ' + batch.folder + '. New files removed; empty directories may remain. Recovery history retained.');
   });
+  loadSession();
 })();
