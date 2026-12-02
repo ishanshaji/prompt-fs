@@ -1,5 +1,7 @@
 # prompt-fs
 
+[![Tests](https://github.com/ishanshaji/prompt-fs/actions/workflows/test.yml/badge.svg)](https://github.com/ishanshaji/prompt-fs/actions/workflows/test.yml)
+
 A Chrome extension that connects AI chat sites to a local project folder.
 
 Open the bridge from Chrome's toolbar on a supported chat, put selected project files into your chat draft, and save complete files from the latest model reply after reviewing the changes. No console pasting, API key, or local server is needed.
@@ -39,7 +41,7 @@ If you used an older console-script version, export any backups and use **Exit b
 
 Code that a site shows outside the reply itself, such as Claude artifacts or ChatGPT canvas, is not read automatically. Ask for the files as code blocks in the reply instead.
 
-To add another site, add its address to `SUPPORTED_HOSTS` in `service-worker.js` and, if needed, its reply and message-box markers in `bridge.js`.
+To add another site, add its address to `SUPPORTED_HOSTS` in `service-worker.js` and, if needed, its reply markers in `src/replies.js` and message-box markers (`PROMPT_BOXES`) in `src/panel.js`.
 
 ## Use the three steps
 
@@ -135,10 +137,14 @@ The extension uses plain JavaScript and Manifest V3. No build step is required.
 
 ```text
 manifest.json       Extension configuration and permissions
-service-worker.js   Toolbar action and script injection
-bridge.js           Floating interface and project bridge
+service-worker.js   Supported sites, toolbar action and script injection
+src/styles.js       Panel styles, light and dark themes
+src/diff.js         Line diff for reviewing changes
+src/replies.js      Finding the latest AI reply and the files in it
+src/panel.js        Floating panel, folder access, saving, undo and backups
 icons/              Extension icons
 tests/              Regression checks using simulated files
+.github/workflows/  Runs the tests on every push and pull request
 ```
 
 Run the packaged tests with Node.js and npm:
@@ -159,4 +165,4 @@ When reporting a bug, include the browser version, the button used, and the brid
 
 prompt-fs began as a browser-console bridge prototype and was refactored into this extension with explicit file review, conflict checks, recovery history, and a compact interface.
 
-No license has been selected for this package.
+Released under the [MIT License](LICENSE).

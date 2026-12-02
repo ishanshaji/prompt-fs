@@ -5,7 +5,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const script = fs.readFileSync(path.join(__dirname, '..', 'bridge.js'), 'utf8');
+// Load the bridge files in the same order the service worker injects them.
+const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/panel.js'];
+const script = BRIDGE_FILES.map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n');
 
 class Element {
   constructor(tag = 'div', doc) {

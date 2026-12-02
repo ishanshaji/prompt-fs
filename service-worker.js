@@ -14,6 +14,8 @@ const SUPPORTED_HOSTS = new Set([
   'grok.com',              // Grok
   'www.perplexity.ai'      // Perplexity
 ]);
+// Loaded in this order into the tab's isolated extension world.
+const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/panel.js'];
 const UNSUPPORTED_TITLE = 'Open an AI chat (AI Studio, Gemini, ChatGPT, Claude, DeepSeek, Copilot, Le Chat, Grok or Perplexity), then click prompt-fs.';
 
 // The toolbar action grants temporary access to this tab. No all-sites access.
@@ -28,7 +30,7 @@ chrome.action.onClicked.addListener(async tab => {
     }
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: ['bridge.js'],
+      files: BRIDGE_FILES,
       world: 'ISOLATED'
     });
     await showStatus(tabId, '', 'Open or restore prompt-fs');

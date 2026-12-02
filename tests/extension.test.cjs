@@ -24,7 +24,8 @@ assert.ok(!manifest.host_permissions?.length, 'Use click-scoped activeTab instea
 assert.ok(!manifest.content_scripts?.length, 'The bridge should open on toolbar click, not automatically on every page');
 assert.ok(!manifest.action?.default_popup, 'The toolbar click handler owns the action');
 const workerPath = referencedFile(manifest.background.service_worker);
-referencedFile('bridge.js');
+const BRIDGE_FILES = ['src/styles.js', 'src/diff.js', 'src/replies.js', 'src/panel.js'];
+for (const file of BRIDGE_FILES) referencedFile(file);
 for (const [size, relative] of Object.entries(manifest.icons || {})) {
   const icon = fs.readFileSync(referencedFile(relative));
   assert.equal(icon.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'Icons must be valid PNG files');
@@ -70,7 +71,7 @@ function harness({ failInjection = false } = {}) {
     assert.equal(h.calls.injection.length, 1);
     const injection = h.calls.injection[0];
     assert.deepEqual(injection.target, { tabId: 41 });
-    assert.deepEqual(injection.files, ['bridge.js']);
+    assert.deepEqual(plain(injection.files), BRIDGE_FILES);
     assert.ok(!injection.world || injection.world === 'ISOLATED', 'Keep project state in the isolated extension world');
     assert.equal(h.calls.badges.at(-1)?.text || '', '', 'Clear any previous error badge after launch');
   });
@@ -80,7 +81,7 @@ function harness({ failInjection = false } = {}) {
     for (const url of urls) {
       const h = harness(); await h.click({ id: 44, url });
       assert.equal(h.calls.injection.length, 1, url);
-      assert.deepEqual(h.calls.injection[0].files, ['bridge.js'], url);
+      assert.deepEqual(plain(h.calls.injection[0].files), BRIDGE_FILES, url);
     }
   });
   await test('unsupported or restricted pages do not receive the bridge', async () => {

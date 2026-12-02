@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Released under the MIT License.
+- Tests now run on GitHub Actions for every push and pull request, on Node.js 20 and 22.
+- Split `bridge.js` into `src/styles.js`, `src/diff.js`, `src/replies.js` and `src/panel.js`, injected in that order.
 - Redesigned the panel as a file folder with numbered steps that show what's done and highlight the next one. It follows the system's light or dark theme.
 - The review list now shows a line-by-line diff for each file, with added and removed line counts, instead of the full before and after.
 - Added a filter box and All / None buttons for choosing files.
