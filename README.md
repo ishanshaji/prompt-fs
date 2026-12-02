@@ -1,10 +1,10 @@
-# Argon Bridge
+# prompt-fs
 
 A Chrome extension that connects Google AI Studio to a local project folder.
 
 Open the bridge from Chrome's toolbar, put selected project files into your chat draft, and save complete files from the latest model reply after reviewing the changes. No console pasting, API key, or local server is needed.
 
-![Argon Bridge's three-button interface](docs/preview.png)
+![prompt-fs's three-button interface](docs/preview.png)
 
 ## Install locally
 
@@ -12,8 +12,8 @@ Open the bridge from Chrome's toolbar, put selected project files into your chat
 2. In Chrome, open `chrome://extensions`.
 3. Turn on **Developer mode**.
 4. Click **Load unpacked** and select the folder containing `manifest.json`.
-5. Open Chrome's extensions menu and pin **Argon Bridge**.
-6. Open [Google AI Studio](https://aistudio.google.com/) and click the Argon Bridge toolbar icon.
+5. Open Chrome's extensions menu and pin **prompt-fs**.
+6. Open [Google AI Studio](https://aistudio.google.com/) and click the prompt-fs toolbar icon.
 
 The extension is installed locally through Developer mode. This package is not a Chrome Web Store listing. Keep the extracted folder in place while the extension is installed.
 
@@ -29,7 +29,7 @@ Choose your project in the browser's folder picker. Under **Files to share**, se
 
 Refresh the selected files and add their contents to your existing AI Studio draft. Add your task and press **Run** in AI Studio yourself. The extension does not send the message for you.
 
-The bridge minimises to a floating **Ar** icon. Click the icon to restore it. Both the panel and icon can be dragged around the page.
+The bridge minimises to a floating **pf** icon. Click the icon to restore it. Both the panel and icon can be dragged around the page.
 
 ### Apply latest reply
 
@@ -47,7 +47,7 @@ Each code block should start with a filename header:
 
 ```javascript
 FILE: src/main.js
-console.log('Hello from Argon Bridge');
+console.log('Hello from prompt-fs');
 ```
 
 The header is removed before saving. Plain `FILE:` headers and comment forms such as `// FILE: src/main.js`, `# FILE: script.py`, and `<!-- FILE: index.html -->` are accepted. Paths may contain spaces and hyphens.
@@ -60,7 +60,7 @@ A JSON manifest is also supported:
   "files": [
     {
       "path": "src/main.js",
-      "content": "console.log('Hello from Argon Bridge');\n"
+      "content": "console.log('Hello from prompt-fs');\n"
     }
   ]
 }
@@ -133,6 +133,6 @@ When reporting a bug, include the browser version, the button used, and the brid
 
 ## Project notes
 
-Argon Bridge began as a browser-console bridge prototype and was refactored into this extension with explicit file review, conflict checks, recovery history, and a compact interface.
+prompt-fs began as a browser-console bridge prototype and was refactored into this extension with explicit file review, conflict checks, recovery history, and a compact interface.
 
 No license has been selected for this package.

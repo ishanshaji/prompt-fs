@@ -3,6 +3,6 @@ node_modules/
 Thumbs.db
 *.log
 *.zip
-argon-recovery-*.json
+prompt-fs-recovery-*.json
 playwright-report/
 test-results/

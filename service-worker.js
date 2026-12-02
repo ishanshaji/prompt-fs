@@ -7,7 +7,7 @@ chrome.action.onClicked.addListener(async tab => {
   try {
     const url = new URL(tab.url || '');
     if (url.protocol !== 'https:' || url.hostname !== 'aistudio.google.com') {
-      await showStatus(tabId, '!', 'Open Google AI Studio, then click Argon Bridge.');
+      await showStatus(tabId, '!', 'Open Google AI Studio, then click prompt-fs.');
       return;
     }
     await chrome.scripting.executeScript({
@@ -15,10 +15,10 @@ chrome.action.onClicked.addListener(async tab => {
       files: ['bridge.js'],
       world: 'ISOLATED'
     });
-    await showStatus(tabId, '', 'Open or restore Argon Bridge');
+    await showStatus(tabId, '', 'Open or restore prompt-fs');
   } catch (error) {
-    console.warn('Argon Bridge could not open:', error.message);
-    await showStatus(tabId, '!', 'Argon Bridge could not open. Reload AI Studio and click again.');
+    console.warn('prompt-fs could not open:', error.message);
+    await showStatus(tabId, '!', 'prompt-fs could not open. Reload AI Studio and click again.');
   }
 });
 

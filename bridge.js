@@ -1,22 +1,22 @@
 (() => {
   'use strict';
-  const existing = document.getElementById('argon-bridge');
+  const existing = document.getElementById('prompt-fs');
   if (existing) {
     const launcher = existing.shadowRoot?.getElementById('launcher');
     if (launcher && !launcher.hidden) launcher.click();
     else existing.shadowRoot?.getElementById('drag')?.focus();
-    if (existing.getAttribute('data-argon-version') !== 'simple-1') {
+    if (existing.getAttribute('data-prompt-fs-version') !== 'simple-1') {
       const oldRoot = existing.shadowRoot;
       const status = oldRoot?.getElementById('status');
       if (status) status.textContent = 'This is the older bridge. Download any backups, click Exit bridge, then run the new simple script again to install it.';
       const more = oldRoot?.getElementById('advanced'); if (more) more.open = true;
       console.info('To install the new version: download backups, Exit bridge, then run this script again.');
     }
-    console.info('Argon Bridge is already open. Its folder and recovery data have been kept.');
+    console.info('prompt-fs is already open. Its folder and recovery data have been kept.');
     return;
   }
   const LIMIT = 2_000_000, FILE_LIMIT = 200_000, BACKUP_LIMIT = 20_000_000;
-  const excluded = /^(node_modules|\.git|dist|build|\.next|\.vscode|coverage|vendor|\.argon-backups)$/i;
+  const excluded = /^(node_modules|\.git|dist|build|\.next|\.vscode|coverage|vendor|\.prompt-fs-backups)$/i;
   const sensitive = /(^|\/)(\.env(?:\..*)?|.*\.(pem|key|p12|pfx)|credentials(?:\..*)?|secrets?(?:\..*)?|id_(?:rsa|ed25519)|package-lock\.json|yarn\.lock)$/i;
   const secret = /-----BEGIN .*PRIVATE KEY-----|(?:api[_-]?key|secret|password|access[_-]?token)["']?\s*[=:]\s*["']?[^\s"']{12,}|\b(?:ghp_|sk_live_|sk-|AKIA)[A-Za-z0-9_-]{12,}/i;
   const extension = /\.(html|css|scss|js|mjs|cjs|jsx|ts|tsx|json|py|md|txt|yaml|yml|toml|rs|go|java|vue|svelte|sql)$/i;
@@ -34,15 +34,15 @@
     for (const child of kids) if (child != null) e.append(typeof child === 'string' ? document.createTextNode(child) : child);
     return e;
   };
-  const host = h('div', { id: 'argon-bridge', 'data-argon-version': 'simple-1' });
+  const host = h('div', { id: 'prompt-fs', 'data-prompt-fs-version': 'simple-1' });
   const root = host.attachShadow({ mode: 'open' });
   const css = `:host{all:initial;position:fixed;inset:24px 24px auto auto;z-index:2147483647;color:#f2f2f2;font:14px/1.5 Segoe UI,Arial,sans-serif}*{box-sizing:border-box}section{width:min(740px,calc(100vw - 48px));max-height:calc(100dvh - 48px);overflow:auto;background:#111;border:1px solid #444;padding:24px;box-shadow:0 18px 70px #0006}header,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:24px;margin:0;color:#ff744b}h2{font-size:16px;margin:22px 0 8px}p{color:#bbb;margin:8px 0 16px}button{font:inherit;background:#292929;color:#fff;border:1px solid #555;padding:9px 13px;cursor:pointer}button:hover{background:#393939}button:disabled{opacity:.45;cursor:default}button:focus-visible,textarea:focus-visible,input:focus-visible,#drag:focus-visible{outline:2px solid #ff744b;outline-offset:3px}.primary{background:#ff744b;color:#111;border-color:#ff744b;font-weight:700}.primary:hover{background:#ff8b69}textarea{width:100%;height:130px;resize:vertical;background:#191919;color:#eee;border:1px solid #555;padding:12px;font:13px/1.5 Consolas,monospace}input{margin-right:9px}details{border-top:1px solid #333;padding:8px 0}summary{cursor:pointer;overflow-wrap:anywhere}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#191919;padding:12px;font:12px/1.5 Consolas,monospace;max-height:240px;overflow:auto}.old{border-left:3px solid #e58181}.new{border-left:3px solid #70bb92}#status{white-space:pre-wrap;color:#ddd;margin-top:14px;background:#181818;padding:10px;border-left:3px solid #ff744b}#files{max-height:200px;overflow:auto}small{color:#bbb}#close{padding:4px 10px}#drag{cursor:grab;touch-action:none;user-select:none;position:sticky;top:-24px;background:#111;padding:8px 0;z-index:1;border-bottom:1px solid #2a2a2a}#drag:active{cursor:grabbing}#drag h1{pointer-events:none}@media(max-width:500px){:host{inset:10px 10px auto auto}section{width:calc(100vw - 20px);max-height:calc(100dvh - 20px);padding:16px}#drag{top:-16px}button{min-height:44px}}`;
   const minimiseCss = '[hidden]{display:none!important}#launcher{width:56px;height:56px;display:flex;align-items:center;justify-content:center;padding:0;border:2px solid #ff744b;border-radius:50%;background:#111;color:#ff744b;box-shadow:0 8px 24px #0004;font-size:23px;font-weight:700;cursor:grab;touch-action:none;user-select:none}#launcher:active{cursor:grabbing}#window-controls{display:flex;gap:6px}#minimise,#close{min-width:36px;padding:4px 10px;font-size:20px;line-height:1.2}#exit{padding:4px 8px;color:#bbb;font-size:12px;margin-top:12px}';
   const simpleCss = 'section{width:min(380px,calc(100vw - 32px));padding:16px;max-height:calc(100dvh - 32px)}h1{font-size:18px}#drag{top:-16px}p{font-size:13px;margin:8px 0 12px}h2{font-size:16px;margin:12px 0 8px}.main-actions{display:grid;gap:8px}.main-actions button,#write{min-height:44px;width:100%;text-align:left}#status{font-size:13px;margin-top:12px;padding:8px}#files{max-height:190px;font-size:13px}#files pre{max-height:140px}#advanced{margin-top:12px}#advanced>.actions{margin:12px 0}#advanced button{font-size:12px;padding:7px 9px}#review-pane{margin-top:14px}#changes pre{max-height:140px}#changes{max-height:300px;overflow:auto}#write{margin-top:10px;text-align:center}#cancel{font-size:12px;padding:5px 9px;margin-top:8px}#context-files{margin-top:12px}#context-summary{font-size:13px}#advanced>summary{font-size:13px;color:#bbb}@media(max-width:500px){section{width:calc(100vw - 20px)}}';
   root.append(h('style', { text: css + minimiseCss + simpleCss }),
-    h('section', { id: 'panel', 'aria-label': 'Argon project bridge' },
+    h('section', { id: 'panel', 'aria-label': 'prompt-fs project bridge' },
       h('header', { id: 'drag', tabindex: '0', 'aria-label': 'Move bridge: drag or use arrow keys' },
-        h('h1', { text: 'Argon Bridge' }),
+        h('h1', { text: 'prompt-fs' }),
         h('button', { id: 'minimise', text: '−', title: 'Minimise to floating icon', 'aria-label': 'Minimise bridge' })),
       h('p', { id: 'folder', text: 'Connect your project to AI Studio.' }),
       h('div', { className: 'main-actions' }, h('button', { id: 'link', text: 'Link folder' }),
@@ -59,8 +59,8 @@
         h('div', { className: 'actions' }, h('button', { id: 'grab', text: 'Read selection' }), h('button', { id: 'selection', text: 'Use selected text' }),
           h('button', { id: 'preview', text: 'Preview pasted code' }), h('button', { id: 'apply', text: 'Save selected files' })),
         h('button', { id: 'close', text: 'Hide bridge' }), h('button', { id: 'exit', text: 'Exit bridge', title: 'Remove bridge and discard its in-memory state' }))),
-    h('button', { id: 'launcher', hidden: '', title: 'Restore Argon Bridge · drag to move', 'aria-label': 'Restore Argon Bridge', 'aria-expanded': 'false', 'aria-controls': 'panel' },
-      h('span', { text: 'Ar', 'aria-hidden': 'true' })),
+    h('button', { id: 'launcher', hidden: '', title: 'Restore prompt-fs · drag to move', 'aria-label': 'Restore prompt-fs', 'aria-expanded': 'false', 'aria-controls': 'panel' },
+      h('span', { text: 'pf', 'aria-hidden': 'true' })),
     h('div', { id: 'target-hint', hidden: '', role: 'status', style: 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 32px);padding:12px 16px;background:#111;color:#fff;border:1px solid #ff744b;font-size:14px' }, 'Click your chat message box. Press Escape to cancel.'));
   document.body.append(host);
   const $ = id => root.getElementById(id);
@@ -406,7 +406,7 @@
  * authenticated tab: ms-chat-turn > .chat-turn-container.model.render,
  * .model-prompt-container, and ms-code-block ... pre > code. */
 function detectLatestReply(doc = document) {
-  const excluded = node => !!node.closest('#argon-bridge, [hidden], [aria-hidden="true"]');
+  const excluded = node => !!node.closest('#prompt-fs, [hidden], [aria-hidden="true"]');
   const studioTurns = [...doc.querySelectorAll('ms-chat-turn')].filter(node => !excluded(node));
   if (studioTurns.length) {
     const modelTurns = studioTurns.filter(turn =>
@@ -622,7 +622,7 @@ function replyBlockLanguage(block, code, content) {
   action('export', async () => {
     if (!history.length) throw Error('No recovery backups yet.');
     const blob = new Blob([JSON.stringify(recoverySnapshot(), null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob), anchor = h('a', { href: url, download: 'argon-recovery-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json' });
+    const url = URL.createObjectURL(blob), anchor = h('a', { href: url, download: 'prompt-fs-recovery-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json' });
     root.append(anchor); anchor.click(); anchor.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
     say(`Recovery download requested for ${history.length} batch(es). Verify the saved file before closing. It contains original contents; store it privately.`);

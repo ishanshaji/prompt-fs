@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Renamed the project from Argon Bridge to prompt-fs, including the extension name, panel title, minimised icon label (`pf`), recovery download filenames (`prompt-fs-recovery-*.json`) and excluded backup folder (`.prompt-fs-backups`).
+
 ## 1.0.0 — 2026-10-22
 
 Initial Chrome extension package.

@@ -120,7 +120,7 @@ function harness() {
   vm.createContext(context);
   const instrumented = script.replace(/\}\)\(\);\s*$/, 'globalThis.__test = { parse };})();');
   vm.runInContext(instrumented, context);
-  const root = doc.getElementById('argon-bridge').shadowRoot;
+  const root = doc.getElementById('prompt-fs').shadowRoot;
   const get = id => { const e = root.getElementById(id); assert.ok(e, 'Missing control #' + id); return e; };
   const click = async id => { await get(id).click(); };
   const status = () => get('status').textContent;
@@ -163,14 +163,14 @@ test('file reads and undo preserve the UTF-8 BOM exactly', async () => {
 });
 
 test('rerunning preserves the existing panel and its state', async () => {
-  const h = harness(), old = h.doc.getElementById('argon-bridge');
+  const h = harness(), old = h.doc.getElementById('prompt-fs');
   h.get('source').value = 'keep me'; h.rerun();
-  assert.ok(h.doc.getElementById('argon-bridge') === old, 'Rerun replaced the existing panel');
+  assert.ok(h.doc.getElementById('prompt-fs') === old, 'Rerun replaced the existing panel');
   assert.equal(h.get('source').value, 'keep me');
 });
 
 test('dragging keeps panel inside the viewport and ignores button presses', () => {
-  const h = harness(), host = h.doc.getElementById('argon-bridge'), header = h.get('drag');
+  const h = harness(), host = h.doc.getElementById('prompt-fs'), header = h.get('drag');
   header.onpointerdown({ button: 0, target: h.get('close'), pointerId: 1, clientX: 40, clientY: 40, preventDefault() {} });
   header.onpointermove({ pointerId: 1, clientX: 500, clientY: 400 }); assert.equal(host.style.left, undefined);
   header.onpointerdown({ button: 0, target: header, pointerId: 2, clientX: 40, clientY: 40, preventDefault() {} });
