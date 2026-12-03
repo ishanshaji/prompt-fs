@@ -26,7 +26,10 @@
     }
     // Other providers require explicit assistant identity, never generic PRE/CODE.
     const selector = [
-      // ChatGPT and sites using the same convention
+      // ChatGPT's 2026 layout (no data-message-author-role): each message is a
+      // unit whose key ends in its role, e.g. "...:1:assistant".
+      '[data-content-search-unit-key$=":assistant"]', '[data-chatgpt-search-unit-key$=":assistant"]',
+      // ChatGPT before late 2026, and sites using the same convention
       '[data-message-author-role="assistant"]', '[data-message-role="assistant"]',
       '[data-role="assistant"]', '[data-role="model"]', '[data-author="assistant"]',
       '[data-testid="assistant-message"]', '[data-testid="model-response"]',
@@ -41,6 +44,7 @@
       'ms-model-response'
     ].join(',');
     const userSelector = [
+      '[data-content-search-unit-key$=":user"]', '[data-chatgpt-search-unit-key$=":user"]', '[data-user-message-bubble="true"]',
       '[data-message-author-role="user"]', '[data-message-role="user"]', '[data-role="user"]',
       '[data-testid="user-message"]', 'user-query', '[data-content="user-message"]'
     ].join(',');
@@ -71,8 +75,8 @@
   function filesFromReply(scope, { parse, headerPath, validateFiles, inventoryPaths = [] }) {
     // No page-wide query: every code block below belongs to the detected reply.
     const preBlocks = [...scope.querySelectorAll('pre')];
-    const customBlocks = [...scope.querySelectorAll('ms-code-block, [data-testid="code-block"]')]
-      .filter(block => !block.querySelector('pre') && !block.closest('pre') && block.querySelector('code'));
+    const customBlocks = [...scope.querySelectorAll('ms-code-block, [data-testid="code-block"], .cm-editor')]
+      .filter(block => !block.querySelector('pre') && !block.closest('pre') && (block.querySelector('code') || block.querySelector('.cm-line')));
     const blocks = [...preBlocks, ...customBlocks].sort((a, b) => {
       if (a === b) return 0;
       return a.compareDocumentPosition(b) & 4 ? -1 : 1;
@@ -85,7 +89,7 @@
     const files = [], unresolved = [];
     for (const block of blocks) {
       const code = block.querySelector('code') || block;
-      const text = code.textContent || '';
+      const text = codeText(block, code);
       if (globalThis.promptFs.onlyRequests?.(text)) continue; // READ_FILE lines, handled by the panel
       if (new TextEncoder().encode(text).length > 2_000_000) throw Error('An AI code block exceeds 2 MB.');
       const newline = text.indexOf('\n');
@@ -137,6 +141,15 @@
       files.push({ path: paths[0], content: item.content });
     }
     return validateFiles(files);
+  }
+
+  // Editors such as CodeMirror keep each line in its own element, so their
+  // textContent has no line breaks; join the lines instead. Reading only the
+  // code element also leaves out labels like "JavaScript" in the box header.
+  function codeText(block, code) {
+    const lines = [...block.querySelectorAll('.cm-line')];
+    if (lines.length) return lines.map(line => line.textContent).join('\n');
+    return code.textContent || '';
   }
 
   function replyBlockFilename(block, code, scope, inventoryPaths = []) {

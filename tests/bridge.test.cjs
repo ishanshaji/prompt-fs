@@ -50,9 +50,26 @@ class Element {
     selector = selector.trim();
     if (selector === 'pre code') return this.tagName === 'CODE' && this.parentNode?.tagName === 'PRE';
     if (selector.startsWith('#')) return this.id === selector.slice(1);
-    if (selector === 'input[type="checkbox"]' || selector === 'input[type=checkbox]') return this.tagName === 'INPUT' && this.type === 'checkbox';
-    return this.tagName.toLowerCase() === selector.toLowerCase();
+    // Simple selectors: tag, .class and [attr], [attr=v], [attr^=v], [attr$=v], combined.
+    const simple = selector.match(/^([a-z][\w-]*)?((?:\.[\w-]+|\[[\w-]+(?:[\^$*]?=(?:"[^"]*"|[\w-]+))?\])*)$/i);
+    if (!simple || this.nodeType !== 1) return false;
+    if (simple[1] && this.tagName.toLowerCase() !== simple[1].toLowerCase()) return false;
+    const classes = String(this.className ?? this.attributes.class ?? '').split(/\s+/);
+    for (const [, cls, name, op, value] of simple[2].matchAll(/\.([\w-]+)|\[([\w-]+)(?:([\^$*]?=)"?([^"\]]*)"?)?\]/g)) {
+      if (cls) { if (!classes.includes(cls)) return false; continue; }
+      const actual = name === 'type' ? this.type ?? this.attributes.type : this.attributes[name];
+      if (actual == null) return false;
+      if (op === '=' && actual !== value || op === '^=' && !actual.startsWith(value) || op === '$=' && !actual.endsWith(value) || op === '*=' && !actual.includes(value)) return false;
+    }
+    return true;
   }
+  compareDocumentPosition(other) {
+    let top = this; while (top.parentNode) top = top.parentNode;
+    const order = [top, ...top.walk()];
+    return order.indexOf(other) > order.indexOf(this) ? 4 : 2;
+  }
+  getClientRects() { return this.hidden ? [] : [{}]; }
+  get previousElementSibling() { const list = this.parentNode?.children.filter(c => c.nodeType === 1) || []; return list[list.indexOf(this) - 1] || null; }
   querySelectorAll(selector) { const selectors = selector.split(','); return this.walk().filter(e => selectors.some(s => e.matches(s))); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   closest(selector) { let e = this; while (e) { if (e.matches(selector)) return e; e = e.parentNode; } return null; }
@@ -280,6 +297,65 @@ test('a final status that cannot be saved is reported and the backup still allow
   const reopened = harness({ store }); await reopened.settle();
   assert.match(reopened.status(), /interrupted/);
   await reopened.click('undo'); assert.equal(dir.shared.files.get('main.js'), 'old\n');
+});
+
+// Reply detection on a chat page, using the same scripts the chat helper runs.
+function chatPage(build) {
+  const doc = { createElement(tag) { return new Element(tag, doc); }, createTextNode(t) { const e = new Element('#text', doc); e.textContent = t; return e; } };
+  doc.body = new Element('body', doc);
+  doc.querySelectorAll = selector => doc.body.querySelectorAll(selector);
+  const el = (tag, attrs = {}, ...kids) => { const e = doc.createElement(tag); for (const [k, v] of Object.entries(attrs)) k === 'class' ? (e.className = v) : e.setAttribute(k, v); e.append(...kids); return e; };
+  build(doc.body, el);
+  const context = { document: doc, console, TextEncoder, TextDecoder, Map, Set, JSON };
+  vm.createContext(context);
+  vm.runInContext(['src/shared.js', 'src/edits.js', 'src/replies.js'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n'), context);
+  const { promptFs } = context;
+  const latest = () => promptFs.detectLatestReply(doc);
+  const files = () => JSON.parse(JSON.stringify(promptFs.filesFromReply(latest(), promptFs)));
+  return { doc, el, latest, files };
+}
+// ChatGPT's late-2026 layout, as reported by several projects that read it:
+// no data-message-author-role; each message is a unit keyed "...:N:role",
+// user text sits in data-user-message-bubble, and code boxes carry a
+// language label above the code.
+const chatgpt2026 = (body, el, { newerPrompt = false } = {}) => {
+  const edit = 'FILE: hello.js\n<<<<<<< SEARCH\n  return \'Hello \' + name;\n=======\n  return \'Hi \' + name;\n>>>>>>> REPLACE';
+  body.append(el('main', {},
+    el('div', { 'data-turn-key': 't1' }, el('div', { 'data-content-search-unit-key': 'c1:0:user' },
+      el('div', { 'data-user-message-bubble': 'true' }, 'Here are files from my project.\nFILE: hello.js\nfunction greet(name) {}'))),
+    el('div', { 'data-turn-key': 't2' }, el('div', { 'data-content-search-unit-key': 'c1:1:assistant' },
+      el('p', {}, 'Here you go.'),
+      el('pre', {}, el('div', {}, el('div', {}, 'JavaScript'), el('code', { class: 'language-javascript' }, edit))),
+      el('p', {}, 'READ_FILE: config.json'))),
+    ...(newerPrompt ? [el('div', { 'data-turn-key': 't3' }, el('div', { 'data-content-search-unit-key': 'c1:2:user' }, el('div', { 'data-user-message-bubble': 'true' }, 'thanks')))] : [])));
+};
+
+test("ChatGPT's 2026 layout: the assistant unit is found and its edit block read without the label", () => {
+  const page = chatPage(chatgpt2026);
+  assert.equal(page.latest().getAttribute('data-content-search-unit-key'), 'c1:1:assistant');
+  const [file] = page.files();
+  assert.equal(file.path, 'hello.js');
+  assert.match(file.content, /^<<<<<<< SEARCH\n/); assert.doesNotMatch(file.content, /JavaScript/);
+});
+
+test("ChatGPT's 2026 layout: a newer user message blocks applying the older reply", () => {
+  const page = chatPage((body, el) => chatgpt2026(body, el, { newerPrompt: true }));
+  assert.throws(() => page.latest(), /newest message is your prompt/);
+});
+
+test('code boxes that keep each line in its own element are read with line breaks', () => {
+  const page = chatPage((body, el) => body.append(el('div', { 'data-content-search-unit-key': 'c:1:assistant' },
+    el('div', { class: 'cm-editor' }, el('div', {}, 'Plain text'), el('div', { class: 'cm-content' },
+      ...['FILE: notes.md', '# Title', '', 'Body'].map(line => el('div', { class: 'cm-line' }, line)))))));
+  const [file] = page.files();
+  assert.equal(file.path, 'notes.md'); assert.equal(file.content, '# Title\n\nBody');
+});
+
+test('the older ChatGPT layout is still recognised', () => {
+  const page = chatPage((body, el) => body.append(
+    el('div', { 'data-message-author-role': 'user' }, 'hi'),
+    el('div', { 'data-message-author-role': 'assistant' }, el('pre', {}, el('code', {}, 'FILE: a.js\nconsole.log(1);\n')))));
+  assert.equal(page.files()[0].path, 'a.js');
 });
 
 test('Forget folder clears the saved session', async () => {
